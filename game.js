@@ -1990,7 +1990,7 @@ function bikeCamera(dt, snap) {
     camera.rotation.set(-.09 + Math.atan(grade) * .7, player.h + Math.PI, -roll, 'YXZ');
     camPos.copy(camera.position); camLook.set(player.x + fx * 10, y + 1.2, player.z + fz * 10);
     camera.fov = lerp(camera.fov, 72 + sp * .4, snap ? 1 : dt * 3);
-    bike.steerG.rotation.set(0, -bike.steer * .9, 0); bike.rig.rotation.z = 0; const port = camera.aspect < 1, D = port ? 1.25 : .87, ang = port ? .3 : .44; bike.rig.position.set(0, .52 - D * Math.tan(ang) - bob * .3, .6 - D);
+    bike.steerG.rotation.set(0, -bike.steer * .9, 0); bike.rig.rotation.z = 0; const port = camera.aspect < 1, D = port ? 1.25 : .87, ang = port ? .3 : .44; bike.rig.position.set(0, .52 - D * Math.tan(ang) - bob * .3 - (bike.trainer ? .07 : 0), .6 - D);
   } else {
     const want = new THREE.Vector3(player.x - fx * 3.6, y + 2.1, player.z - fz * 3.6), look = new THREE.Vector3(player.x + fx * 3, y + 1.1, player.z + fz * 3);
     const k = snap ? 1 : 1 - Math.exp(-dt * 6); camPos.lerp(want, k); camLook.lerp(look, k);
@@ -2521,12 +2521,22 @@ function buildRideLoop() {
   const st = bike.stations; if (st.length < 3) return false;
   let cx = 0, cz = 0; for (const s of st) { cx += s.x; cz += s.z; } cx /= st.length; cz /= st.length;
   const way = st.map(s => [s.x, s.z]).filter(([x, z]) => Math.hypot(x - cx, z - cz) > 250).sort((a, b) => Math.atan2(a[1] - cz, a[0] - cx) - Math.atan2(b[1] - cz, b[0] - cx));
-  const used = new Set(), out = [];
+  const used = new Set(), out = []; TR.L = [];
   const cost = (e, ei) => e.len * (e.cls === 'track' ? 12 : e.cls === 'service' ? 12 : e.cls === 'motorway' || e.cls === 'trunk' ? 2 : 1) * (used.has(ei) ? 4 : 1);
   for (let i = 0; i < way.length; i++) {
     const a = streetNode(...way[i]), b = streetNode(...way[(i + 1) % way.length]); if (a < 0 || b < 0 || a === b) continue;
-    const r = route(a, b, cost, used); if (r) out.push(...r);
+    const r = routeEdges(a, n => n === b, cost, used); if (r) TR.L.push(...r);
   }
+  { // patch any gap between legs so the loop is one connected chain
+    const fixed = []; for (let k = 0; k < TR.L.length; k++) { const q = TR.L[k], nx = TR.L[(k + 1) % TR.L.length]; fixed.push(q); const e1 = eEnd(q.ei, q.fwd), s2 = eStart(nx.ei, nx.fwd); if (e1 !== s2) { const pr = routeEdges(e1, n => n === s2, cost); if (pr) fixed.push(...pr); } }
+    TR.L = fixed;
+  }
+  // drop in-and-out spurs (a cul-de-sac ridden there and back)
+  const stk = []; for (const q of TR.L) { const t = stk[stk.length - 1]; if (t && t.ei === q.ei && t.fwd !== q.fwd) stk.pop(); else stk.push(q); }
+  while (stk.length > 2 && stk[0].ei === stk[stk.length - 1].ei && stk[0].fwd !== stk[stk.length - 1].fwd) { stk.shift(); stk.pop(); }
+  TR.L = stk; for (const q of TR.L) for (const pt of edgePts(q.ei, q.fwd)) out.push(pt);
+  TR.Lat = new Map(); TR.Lc = []; TR.Lraw = 0;
+  TR.L.forEach((q, k) => { const n0 = eStart(q.ei, q.fwd); if (!TR.Lat.has(n0)) TR.Lat.set(n0, []); TR.Lat.get(n0).push(k); TR.Lc.push(TR.Lraw); TR.Lraw += edges[q.ei].len; });
   if (out.length < 10) return false;
   // resample every 2 m, set to the left of the road, then smooth
   const raw = []; for (const p of out) { const l = raw[raw.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > .5) raw.push(p); }
@@ -2583,6 +2593,106 @@ function buildPacers() {
     TR.pacers.push({ ...p, g, tag, s: 0, v: 0, h: 0, ph: i, legs });
   }
 }
+// ---- junctions: the rider follows the road network edge by edge; the loop is just the default at each junction
+function routeEdges(from, isT, costFn, used, maxCost = 1e9) { // Dijkstra to the nearest node where isT(n); -> [{ei, fwd}]
+  const dist = new Map([[from, 0]]), prev = new Map(), heap = [[0, from]]; let hit = -1;
+  const push = it => { heap.push(it); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  while (heap.length) {
+    const [d, n] = pop(); if (d > dist.get(n)) continue; if (n !== from && isT(n)) { hit = n; break; } if (d > maxCost) break;
+    for (const ei of nodes[n].adj) { const e = edges[ei], m = e.a === n ? e.b : e.a, nd = d + costFn(e, ei); if (nd < (dist.has(m) ? dist.get(m) : Infinity)) { dist.set(m, nd); prev.set(m, ei); push([nd, m]); } }
+  }
+  if (hit < 0) return null;
+  const out = []; let n = hit;
+  while (n !== from) { const ei = prev.get(n), e = edges[ei], fwd = e.b === n; out.unshift({ ei, fwd }); if (used) used.add(ei); n = fwd ? e.a : e.b; }
+  return out;
+}
+const eStart = (ei, fwd) => fwd ? edges[ei].a : edges[ei].b, eEnd = (ei, fwd) => fwd ? edges[ei].b : edges[ei].a;
+function edgePts(ei, fwd) { const p = edges[ei].pts, o = []; for (let i = 0; i < p.length; i += 2) o.push([p[i], p[i + 1]]); if (!fwd) o.reverse(); return o; }
+function edgeDir(ei, fwd, atEnd) { // unit direction ~10 m into the edge from its start, or arriving at its end
+  const p = edgePts(ei, fwd); if (atEnd) p.reverse(); let i = 1, d = 0; while (i < p.length - 1 && d < 10) { d += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (d < 10) i++; }
+  let dx = p[i][0] - p[0][0], dz = p[i][1] - p[0][1]; if (atEnd) { dx = -dx; dz = -dz; } const L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L];
+}
+function appendEdge(ei, fwd, k) {
+  const T = TR.trk, e = edges[ei], raw = edgePts(ei, fwd), n = raw.length, off = clamp(e.w / 2 - 1.2, .8, 3.2), pts = [];
+  for (let i = 0; i < n; i++) { const a = raw[Math.max(0, i - 1)], b = raw[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1; pts.push([raw[i][0] + dz / L * off, raw[i][1] - dx / L * off]); }
+  const t0 = T.c.length ? T.c[T.c.length - 1] : 0;
+  let lx, lz; if (T.x.length) { lx = T.x[T.x.length - 1]; lz = T.z[T.z.length - 1]; } else { lx = pts[0][0]; lz = pts[0][1]; T.x.push(lx); T.z.push(lz); T.c.push(0); T.e.push(H(lx, lz)); }
+  let carry = 0;
+  for (const [x, z] of pts) {
+    const L = Math.hypot(x - lx, z - lz); if (L < .3) continue;
+    for (let s = 2 - carry; s <= L; s += 2) { const px = lx + (x - lx) * s / L, pz = lz + (z - lz) * s / L; T.c.push(T.c[T.c.length - 1] + Math.hypot(px - T.x[T.x.length - 1], pz - T.z[T.z.length - 1])); T.x.push(px); T.z.push(pz); T.e.push(H(px, pz)); }
+    carry = (carry + L) % 2; lx = x; lz = z;
+  }
+  TR.recs.push({ ei, fwd, k, t0, t1: T.c[T.c.length - 1] });
+}
+function trackPos(s) { // -> [x, z, elev, tx, tz]
+  const T = TR.trk, n = T.c.length; s = clamp(s, 0, T.c[n - 1]);
+  let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T.c[m] <= s) lo = m; else hi = m; }
+  const t = (s - T.c[lo]) / ((T.c[hi] - T.c[lo]) || 1);
+  return [T.x[lo] + (T.x[hi] - T.x[lo]) * t, T.z[lo] + (T.z[hi] - T.z[lo]) * t, T.e[lo] + (T.e[hi] - T.e[lo]) * t, T.x[hi] - T.x[lo], T.z[hi] - T.z[lo]];
+}
+const trackGrade = s => { let g = 0; for (const d of [8, 14, 20]) g += (trackPos(s + d)[2] - trackPos(s - d)[2]) / (2 * d); return g / 3; };
+const routeCost = (e, ei) => e.len * (e.cls === 'track' || e.cls === 'service' ? 12 : 1);
+const TURNNAME = a => Math.abs(a) < 25 ? ['Straight on', '↑'] : a > 0 ? (a < 60 ? ['Bear left', '↖'] : a < 140 ? ['Left', '←'] : ['Sharp left', '↰']) : (a > -60 ? ['Bear right', '↗'] : a > -140 ? ['Right', '→'] : ['Sharp right', '↱']);
+function junctionOpts(rec) {
+  const m = eEnd(rec.ei, rec.fwd), [ix, iz] = edgeDir(rec.ei, rec.fwd, true), opts = [], want = rec.k >= 0 ? TR.L[(rec.k + 1) % TR.L.length] : null;
+  const cands = []; for (const ei of nodes[m].adj) { const e = edges[ei]; if (e.a === m) cands.push([ei, true]); if (e.b === m) cands.push([ei, false]); }
+  for (const [ei, fwd] of cands) {
+    const e = edges[ei], isWant = want && want.ei === ei && want.fwd === fwd;
+    if (!isWant && ei === rec.ei && fwd !== rec.fwd) continue;
+    const [ox, oz] = edgeDir(ei, fwd, false), ang = Math.atan2(ox * iz - oz * ix, ox * ix + oz * iz) * 180 / Math.PI;
+    if (Math.abs(ang) > 165 && !isWant) continue;
+    if (!isWant && (e.cls === 'service' || e.cls === 'track') && cands.length > 1) continue;
+    if (opts.some(o => o.ei === ei && o.fwd === fwd)) continue;
+    const nL = TR.L.length, base = rec.k >= 0 ? rec.k + 1 : 0, ks = (TR.Lat.get(m) || []).filter(q => TR.L[q].ei === ei && TR.L[q].fwd === fwd);
+    let k = isWant ? base % nL : null; if (k == null && ks.length) k = ks.reduce((b, q) => ((q - base) % nL + nL) % nL < ((b - base) % nL + nL) % nL ? q : b);
+    const p = edgePts(ei, fwd), mid = p[Math.min(p.length - 1, Math.max(1, (p.length / 2) | 0))], r = nearestRoad(mid[0], mid[1], true);
+    opts.push({ ei, fwd, k: k == null ? -1 : k, ang, name: r && r.s.name || CLSNAME[e.cls] || 'Road' });
+  }
+  if (!opts.length) { opts.push({ ei: rec.ei, fwd: !rec.fwd, k: -1, ang: 180, name: 'Dead end', uturn: true }); return { m, opts, sel: 0 }; }
+  opts.sort((a, b) => b.ang - a.ang);
+  let def = -1;
+  if (rec.k >= 0) def = opts.findIndex(o => o.k === (rec.k + 1) % TR.L.length);
+  if (def < 0) { let bg = 1e9; const base = rec.k >= 0 ? rec.k + 1 : 0; opts.forEach((o, i) => { if (o.k < 0) return; const gap = ((o.k - base) % TR.L.length + TR.L.length) % TR.L.length; if (gap < bg) { bg = gap; def = i; } }); }
+  if (def < 0) { const back = routeEdges(m, n => TR.Lat.has(n), routeCost, null, 6000); if (back) { def = opts.findIndex(o => o.ei === back[0].ei && o.fwd === back[0].fwd); if (def >= 0) opts[def].back = true; } }
+  if (def < 0) { let b = 1e9; opts.forEach((o, i) => { if (Math.abs(o.ang) < b) { b = Math.abs(o.ang); def = i; } }); }
+  return { m, opts, sel: def, def };
+}
+function renderTurns() {
+  const J = TR.next, el = $('rturn');
+  if (!J || J.opts.length < 2) { el.style.display = 'none'; return; }
+  el.style.display = 'flex';
+  el.innerHTML = J.opts.map((o, i) => { const [t, ar] = TURNNAME(o.ang); return `<button data-i="${i}" class="${i === J.sel ? 'sel' : ''}"><b>${ar} ${t}</b><span>${o.name.replace(/[&<>"']/g, '')}${o.k >= 0 ? ' · loop' : o.back ? ' · back to loop' : ''}</span></button>`; }).join('');
+}
+function updateJunction(dt) {
+  const rec = TR.recs[TR.recs.length - 1], toEnd = TR.trk.c[TR.trk.c.length - 1] - TR.s;
+  if (!TR.next && toEnd < 110) { TR.next = junctionOpts(rec); renderTurns(); }
+  const l = held('left'), r = held('right');
+  if (TR.next && TR.next.opts.length > 1) { if (l && !TR.kl) { TR.next.sel = Math.max(0, TR.next.sel - 1); renderTurns(); } if (r && !TR.kr) { TR.next.sel = Math.min(TR.next.opts.length - 1, TR.next.sel + 1); renderTurns(); } }
+  TR.kl = l; TR.kr = r;
+  if (TR.next && toEnd < 22) {
+    const J = TR.next, o = J.opts[J.sel]; TR.next = null; renderTurns();
+    if (o.k === 0 && rec.k === TR.L.length - 1) lapDone();
+    if (o.k < 0 && J.def != null && J.sel !== J.def) TR.lapOk = false;
+    if (o.uturn) toast('Dead end', 'Turning round');
+    else if (o.k >= 0 && rec.k < 0) toast('Back on the loop');
+    appendEdge(o.ei, o.fwd, o.k);
+  }
+  while (TR.ri < TR.recs.length - 1 && TR.s >= TR.recs[TR.ri + 1].t0) TR.ri++;
+  const cr = TR.recs[TR.ri]; TR.onLoop = cr.k >= 0;
+  if (TR.onLoop) { const f = clamp((TR.s - cr.t0) / ((cr.t1 - cr.t0) || 1), 0, 1); TR.ls = (TR.Lc[cr.k] + f * edges[cr.ei].len) * TR.len / TR.Lraw; }
+}
+function lapDone() {
+  TR.lap++; const lt = TR.lapT; TR.lapT = 0;
+  if (TR.lapOk) { TR.lapTimes.push(Math.round(lt)); const nb = !TR.best || lt < TR.best; if (nb) { TR.best = lt; store.set('rideBestLap', lt); } chime(); toast(`Lap ${TR.lap} done`, `${fmtT(lt)}${nb ? ' · best lap' : ''}`); }
+  else { chime(); toast(`Lap ${TR.lap}`, 'You took a detour, so no lap time'); }
+  TR.lapOk = true;
+}
+function resetTrack() {
+  TR.trk = { x: [], z: [], e: [], c: [] }; TR.recs = []; TR.ri = 0; TR.next = null; TR.lapOk = true; TR.ls = 0; TR.onLoop = true;
+  appendEdge(TR.L[0].ei, TR.L[0].fwd, 0); renderTurns();
+}
 function startRide(fresh) {
   if (!bike.built) buildBike();
   if (!buildRideLoop()) { toast('Couldn\'t plan a loop'); return false; }
@@ -2594,7 +2704,8 @@ function startRide(fresh) {
     if (TR.rec.length) finishRide(TR.startTs, TR.rec, TR.lapTimes);
     Object.assign(TR, { s: 0, v: 0, lap: 0, lapT: 0, t: 0, d: 0, climb: 0, eSum: 0, started: true, sentG: 99, pw: 0, rec: [], recT: 0, startTs: Date.now(), lapTimes: [] });
     TR.pacers.forEach((p, i) => { p.s = 25 + i * 18; p.v = 0; });
-    const [x, z, , tx, tz] = ridePos(0); Object.assign(player, { x, z, h: Math.atan2(tx, tz), vx: 0, vz: 0, speed: 0 });
+    resetTrack();
+    const [x, z, , tx, tz] = trackPos(0); Object.assign(player, { x, z, h: Math.atan2(tx, tz), vx: 0, vz: 0, speed: 0 });
     bike.vf = 0; bike.steer = 0; bike.lean = 0;
     toast('Westhill loop', `${(TR.len / 1000).toFixed(1)} km · ${Math.round(TR.loopClimb)} m of climbing · ${TR.dev ? 'start pedalling' : isTouch ? 'hold ▲ to pedal' : 'hold W to pedal'}`);
   }
@@ -2613,18 +2724,15 @@ function ridePower(dt) {
   TR.pw = lerp(TR.pw, P, Math.min(1, dt * 3)); TR.cadNow = cad; return { P, cad, live };
 }
 function ridePhysics(dt) {
-  const { P, cad } = ridePower(dt), g = rideGrade(TR.s);
-  const near = TR.pacers.some(p => { const d = ((p.s - TR.s) % TR.len + TR.len) % TR.len; return d > 1.2 && d < 6; });
+  const { P, cad } = ridePower(dt), g = trackGrade(TR.s), hx = Math.sin(player.h), hz = Math.cos(player.h);
+  const near = TR.pacers.some(p => { const dx = p.g.position.x - player.x, dz = p.g.position.z - player.z, f = dx * hx + dz * hz; return f > 1.2 && f < 6 && Math.abs(dx * hz - dz * hx) < 1.2; });
   let v = bikeSpeed(TR.v, P, TR.kg, g, near, dt);
   if (held('down')) v = Math.max(0, v - 6 * dt);
-  const e0 = ridePos(TR.s)[2]; TR.s += v * dt; TR.d += v * dt; TR.v = v; TR.t += dt; TR.lapT += dt; TR.eSum += P * dt;
-  const e1 = ridePos(TR.s)[2]; if (e1 > e0) TR.climb += e1 - e0;
-  if (TR.s >= TR.len) {
-    TR.s -= TR.len; TR.lap++; const lt = TR.lapT; TR.lapT = 0; TR.lapTimes.push(Math.round(lt)); const nb = !TR.best || lt < TR.best; if (nb) { TR.best = lt; store.set('rideBestLap', lt); }
-    chime(); toast(`Lap ${TR.lap} done`, `${fmtT(lt)}${nb ? ' · best lap' : ''}`);
-  }
+  const e0 = trackPos(TR.s)[2]; TR.s += v * dt; TR.d += v * dt; TR.v = v; TR.t += dt; TR.lapT += dt; TR.eSum += P * dt;
+  const e1 = trackPos(TR.s)[2]; if (e1 > e0) TR.climb += e1 - e0;
+  updateJunction(dt);
   if ((TR.recT += dt) >= 1) { TR.recT -= 1; recSample(P, cad); }
-  const [x, z, , tx, tz] = ridePos(TR.s), [ax, az] = ridePos(TR.s + 4), want = Math.atan2(ax - x, az - z);
+  const [x, z, , tx, tz] = trackPos(TR.s), [ax, az] = trackPos(TR.s + 4), want = Math.atan2(ax - x, az - z);
   let dh = want - player.h; while (dh > Math.PI) dh -= 6.283; while (dh < -Math.PI) dh += 6.283;
   const yaw = dh * Math.min(1, dt * 8) / dt; player.h += dh * Math.min(1, dt * 8);
   player.vx = (x - player.x) / dt; player.vz = (z - player.z) / dt; player.x = x; player.z = z;
@@ -2634,7 +2742,7 @@ function ridePhysics(dt) {
   player.speed = v; player.vf = v; player.thr = 0; player.brk = 0; player.slip = 0; player.onRoad = true; player.steer = bike.steer;
   player.road = nearestRoad(player.x, player.z, true);
   for (const p of TR.pacers) {
-    const pg = rideGrade(p.s), ahead = ((TR.s - p.s) % TR.len + TR.len) % TR.len;
+    const pg = rideGrade(p.s), ahead = TR.onLoop ? ((TR.ls - p.s) % TR.len + TR.len) % TR.len : 99;
     p.v = bikeSpeed(p.v, p.w * (1 + .25 * clamp(pg * 10, -1, 1)), p.kg, pg, ahead > 1.2 && ahead < 6, dt); p.s = (p.s + p.v * dt) % TR.len; p.ph += p.v * dt * 1.4;
   }
   if ((TR.sendT -= dt) <= 0) { TR.sendT = 1; const tg = clamp(g * 100 * TR.diff / 100, -8, 15); if (Math.abs(tg - TR.sentG) > .3) sendGrade(+tg.toFixed(1)); }
@@ -2658,11 +2766,10 @@ function updateRideHUD(dt) {
   $('rC').textContent = Math.round(TR.cadNow || 0);
   $('rH').textContent = hr ? Math.round(hr) : '–';
   $('rS').textContent = (TR.v * 3.6).toFixed(1);
-  $('rD').textContent = (TR.d / 1000).toFixed(2) + ' km';
+  $('rD').textContent = (TR.d / 1000).toFixed(2);
   $('rT').textContent = fmtT(TR.t);
-  const g = rideGrade(TR.s) * 100; $('rG').textContent = (g > 0 ? '+' : '') + g.toFixed(1) + '%'; $('rG').style.color = g > 4 ? '#ff7a5c' : g > 1.5 ? '#ffd23f' : g < -1.5 ? '#7fd0ff' : '';
-  $('rL').textContent = `Lap ${TR.lap + 1} · ${((TR.len - TR.s) / 1000).toFixed(1)} km to go`;
-  $('rE').textContent = `${Math.round(TR.climb)} m up · ${TR.t > 5 ? Math.round(TR.eSum / TR.t) : 0} W avg · ${Math.round(TR.eSum / 1000 / .24 / 4.184)} kcal`;
+  const g = trackGrade(TR.s) * 100; $('rG').textContent = (g > 0 ? '+' : '') + g.toFixed(1) + '%'; $('rG').style.color = g > 4 ? '#ff7a5c' : g > 1.5 ? '#ffd23f' : g < -1.5 ? '#7fd0ff' : '';
+  $('rL').textContent = TR.next && TR.next.opts.length > 1 ? `Junction ahead · ${isTouch ? 'tap or ◀ ▶' : 'A D or tap'} to pick` : TR.onLoop ? `Lap ${TR.lap + 1} · ${((TR.len - TR.ls) / 1000).toFixed(1)} km to go` : 'Exploring · the highlighted turn leads back to the loop';
   $('rsrc').textContent = live ? (TR.ctrl ? `Trainer · hills ${TR.diff}%` : 'Trainer') : TR.dev ? 'Trainer asleep, pedal to wake' : isTouch ? `No trainer · hold ▲ for ${TR.simW} W` : `Keyboard · ${TR.simW} W (Q/E)`;
   drawProfile();
 }
@@ -2675,10 +2782,10 @@ function drawProfile() {
   const pa = new Path2D(); pa.moveTo(0, h);
   for (let i = 0; i < n; i += 3) pa.lineTo(X(TR.cum[i]), Y(TR.el[i])); pa.lineTo(w, h); pa.closePath();
   g.fillStyle = 'rgba(23,163,152,.55)'; g.fill(pa);
-  g.save(); g.beginPath(); g.rect(0, 0, X(TR.s), h); g.clip(); g.fillStyle = 'rgba(255,210,63,.75)'; g.fill(pa); g.restore();
+  g.save(); g.beginPath(); g.rect(0, 0, TR.onLoop ? X(TR.ls) : 0, h); g.clip(); g.fillStyle = 'rgba(255,210,63,.75)'; g.fill(pa); g.restore();
   const mark = (s, col, r) => { const x = X(s), y = Y(ridePos(s)[2]); g.fillStyle = col; g.strokeStyle = '#111'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke(); };
   for (const p of TR.pacers) mark(p.s, p.c, 4);
-  mark(TR.s, '#fff', 6);
+  if (TR.onLoop) mark(TR.ls, '#fff', 6); else { g.fillStyle = '#fff'; g.font = '600 12px Barlow'; g.fillText('Off the loop', w - 80, 13); }
   g.fillStyle = 'rgba(255,255,255,.8)'; g.font = '600 11px Barlow'; g.fillText(`${Math.round(hi)} m`, 6, 12);
 }
 // ---------------------------------------------------------------- ride recording, summary, history and Strava file
@@ -2696,7 +2803,7 @@ async function saveFile(name, data, txtName) { // -> message for the viewer
 }
 function recSample(P, cad) {
   const hr = performance.now() - TR.lastHR < 5000 ? TR.hr : 0;
-  TR.rec.push([Math.round(TR.t), Math.round(P), Math.round(cad), Math.round(hr), Math.round(TR.v * 10), Math.round(TR.d), Math.round(ridePos(TR.s)[2] * 10), Math.round(player.x), Math.round(player.z)]);
+  TR.rec.push([Math.round(TR.t), Math.round(P), Math.round(cad), Math.round(hr), Math.round(TR.v * 10), Math.round(TR.d), Math.round(trackPos(TR.s)[2] * 10), Math.round(player.x), Math.round(player.z)]);
   if (TR.rec.length % 30 === 0) store.set('rideCur', { id: TR.startTs, rec: TR.rec, laps: TR.lapTimes });
 }
 function bestAvg(rec, w) { if (rec.length < w) return 0; let s = 0, b = 0; for (let i = 0; i < rec.length; i++) { s += rec[i][1]; if (i >= w) s -= rec[i - w][1]; if (i >= w - 1) b = Math.max(b, s / w); } return Math.round(b); }
@@ -2763,6 +2870,7 @@ function showHistory() {
 }
 function rideRecUI() {
   $('rend').addEventListener('click', endRide);
+  $('rturn').addEventListener('click', e => { const b = e.target.closest('button'); if (b && TR.next) { TR.next.sel = +b.dataset.i; renderTurns(); } });
   $('rhistb').addEventListener('click', showHistory); $('rshist').addEventListener('click', showHistory);
   $('rhlist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showSummary(store.get('rides', [])[+b.dataset.i]); });
   for (const id of ['rsclose', 'rhclose']) $(id).addEventListener('click', () => { $('rsum').style.display = $('rhist').style.display = 'none'; });
@@ -4065,7 +4173,7 @@ function showHUD(on) {
   $('ghud').style.display = on && gullOn ? 'block' : 'none'; $('gtouch').style.display = on && gullOn && isTouch ? 'flex' : 'none';
   $('keys').innerHTML = gullOn ? KEYS_GULL : bike.trainer ? KEYS_RIDE : bike.on ? KEYS_BIKE : KEYS_CAR;
   $('ridehud').style.display = $('rprof').style.display = on && bike.trainer ? 'block' : 'none';
-  $('keys').style.display = on && !isTouch ? 'block' : 'none';
+  $('keys').style.display = on && !isTouch && !bike.trainer ? 'block' : 'none'; if (!(on && bike.trainer)) $('rturn').style.display = 'none'; else renderTurns();
   $('topbtns').style.display = on ? 'flex' : 'none';
   $('touch').style.display = on && isTouch ? 'flex' : 'none';
   if (!on) { $('job').style.display = 'none'; $('arrow').style.display = 'none'; }
@@ -4230,7 +4338,7 @@ async function boot() {
     if (spawn) placeOnRoad(spawn.x1, spawn.z1); else placeOnRoad(sc.x, sc.z);
     buildAI(isTouch ? 24 : 40);
     buildPeople(isTouch ? 36 : 70); buildGull(); buildClouds(); buildNight(); initPost(); buildSun(); applyEnv();
-    if (/debug/.test(location.search)) window.__whd = { TR, ridePhysics, bikeSpeed, makeTCX, store, tp: (x, z, h) => { Object.assign(player, { x, z, h, vx: 0, vz: 0 }); updateCamera(.016, true); }, respawn: () => { pedFirst = true; for (const p of peds) p.run = null; }, ai, peds, walkRuns, ENV, applyEnv, player, state, binfo, W, camera, scene, renderer, setCam: m => { camMode = m; }, gull, food, fam, rail, XM, setXmas, H, bike, bikePhysics, bikeCamera, railStep: (n, dt = .05) => { for (let i = 0; i < n; i++) updateRail(dt); return [rail.mode, rail.s.toFixed(0), rail.v.toFixed(1), rail.next, rail.wait, rail.riding].join(' '); }, railCamera, clock, updateTown: f => updateTown(f), parkSlots, lm: () => window.__lm, gstep: (n, dt = .05) => { for (let i = 0; i < n; i++) gullStep(dt); gullCamera(.016, true); return [gull.x, gull.y, gull.z, gull.sp, gull.ground, gull.score, gull.hunger].map(v => typeof v === 'number' ? +v.toFixed(1) : v).join(' '); }, keys, place: (x, z) => { placeOnRoad(x, z); updateCamera(.016, true); } };
+    if (/debug/.test(location.search)) window.__whd = { TR, ridePhysics, bikeSpeed, makeTCX, store, junctionOpts, edges, nodes, eEnd, eStart, tp: (x, z, h) => { Object.assign(player, { x, z, h, vx: 0, vz: 0 }); updateCamera(.016, true); }, respawn: () => { pedFirst = true; for (const p of peds) p.run = null; }, ai, peds, walkRuns, ENV, applyEnv, player, state, binfo, W, camera, scene, renderer, setCam: m => { camMode = m; }, gull, food, fam, rail, XM, setXmas, H, bike, bikePhysics, bikeCamera, railStep: (n, dt = .05) => { for (let i = 0; i < n; i++) updateRail(dt); return [rail.mode, rail.s.toFixed(0), rail.v.toFixed(1), rail.next, rail.wait, rail.riding].join(' '); }, railCamera, clock, updateTown: f => updateTown(f), parkSlots, lm: () => window.__lm, gstep: (n, dt = .05) => { for (let i = 0; i < n; i++) gullStep(dt); gullCamera(.016, true); return [gull.x, gull.y, gull.z, gull.sp, gull.ground, gull.score, gull.hunger].map(v => typeof v === 'number' ? +v.toFixed(1) : v).join(' '); }, keys, place: (x, z) => { placeOnRoad(x, z); updateCamera(.016, true); } };
     const hot = window.claude?.hot;
     const restore = d => { if (d && d.x != null) { Object.assign(player, { x: d.x, z: d.z, h: d.h }); } };
     hot?.snapshot?.(() => ({ x: player.x, z: player.z, h: player.h }));

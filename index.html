@@ -46,20 +46,25 @@ button.go{background:var(--sign);color:#14181c}button.go:hover{background:#ffe07
 .mode{background:#22313d;border-radius:14px;padding:14px;text-align:left;min-height:100px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;justify-content:flex-start}
 .mode b{font:700 22px "Barlow Condensed"}.mode span{font:400 14px/1.35 Barlow;color:var(--dim);letter-spacing:0}
 .mode.gullmode{min-height:0}.mode.ridemode{grid-column:1/-1;min-height:0}
+#ridehud{left:50%;transform:translateX(-50%);top:max(10px,env(safe-area-inset-top));background:rgba(16,24,31,.55);border-radius:12px;padding:4px 10px 5px;text-align:center;display:none}
+#ridehud .rbar{display:flex;gap:14px;align-items:center;justify-content:center}
+#ridehud .rbar div{display:flex;flex-direction:column;align-items:center;min-width:34px}
+#ridehud .rbar b{font:700 22px/1 "Barlow Condensed";text-shadow:0 1px 4px rgba(0,0,0,.5)}#ridehud .rbar div:first-child b{color:var(--sign);font-size:26px}
+#ridehud .rbar small{font:600 10px Barlow;color:var(--dim)}
+#ridehud .rsub{font:500 12px Barlow;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw}
+#rend{min-height:30px;padding:0 10px;border-radius:15px;font:700 13px Barlow;background:rgba(90,40,40,.85)}
+#rprof{left:50%;transform:translateX(-50%);bottom:max(10px,env(safe-area-inset-bottom));width:min(520px,calc(100vw - 420px));height:44px;background:rgba(16,24,31,.4);border-radius:10px;display:none}
+#rturn{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(max(10px,env(safe-area-inset-bottom)) + 56px);display:none;gap:8px;max-width:calc(100vw - 20px);justify-content:center}
+#rturn button{display:flex;flex-direction:column;align-items:center;min-height:50px;padding:4px 12px;border-radius:12px;background:rgba(16,24,31,.72);border:2px solid transparent;max-width:170px}
+#rturn button b{font:700 18px/1.1 "Barlow Condensed"}#rturn button span{font:500 12px/1.2 Barlow;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+#rturn button.sel{background:rgba(23,163,152,.9);border-color:#fff}#rturn button.sel span{color:#eafffb}
+@media (max-width:760px){#ridehud{top:calc(max(14px,env(safe-area-inset-top)) + 140px);padding:3px 8px 4px;max-width:calc(100vw - 16px)}#ridehud .rbar{gap:7px}#ridehud .rbar div{min-width:0}#ridehud .rbar b{font-size:17px}#ridehud .rbar div:first-child b{font-size:20px}#ridehud .rsub{font-size:10px;max-width:90vw}#rend{min-height:28px;padding:0 8px;font-size:12px}#rprof{width:calc(100vw - 28px);height:36px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 84px)}#rturn{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 126px);gap:6px}#rturn button{padding:3px 8px;min-height:46px}#rturn button b{font-size:15px}#rturn button span{font-size:10px;max-width:96px}}
 #ridecfg{display:none;background:#1c2a35;border-radius:14px;padding:12px;margin:-6px 0 16px}
 #ridecfg .row2 button.on{background:#17a398;color:#fff}
 #rstat{margin:8px 0 10px;font-size:14px;color:var(--dim)}
 .rset{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px;font:500 15px Barlow}
 .rset input[type=number]{width:90px;font:600 16px Barlow;background:#253542;color:var(--ink);border:0;border-radius:8px;padding:8px 10px;min-height:40px}
 .rset input[type=range]{flex:1;max-width:220px;accent-color:#17a398}
-#ridehud{left:50%;transform:translateX(-50%);top:max(14px,env(safe-area-inset-top));background:var(--panel);border-radius:14px;padding:8px 16px 10px;text-align:center;display:none;min-width:300px}
-#ridehud .rbig{display:flex;gap:18px;justify-content:center}
-#ridehud .rbig div{display:flex;flex-direction:column;align-items:center;min-width:52px}
-#ridehud .rbig b{font:700 34px/1 "Barlow Condensed"}#ridehud .rbig div:first-child b{color:var(--sign);font-size:42px}
-#ridehud .rbig small{font:600 12px Barlow;color:var(--dim)}
-#ridehud .rrow2{display:flex;gap:14px;justify-content:center;font:600 18px "Barlow Condensed";margin-top:4px}
-#ridehud .rsub{font:500 13px Barlow;color:var(--dim)}
-#rend{min-height:32px;padding:0 14px;margin-top:6px;border-radius:16px;font:700 14px Barlow;background:#3a2a2a}
 .rov{position:fixed;inset:0;z-index:8;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(8,12,16,.8);overflow:auto}
 .rcard{width:min(620px,100%);max-height:100%;overflow:auto;background:#16212a;border-radius:20px;padding:20px 22px;box-shadow:0 20px 60px #000}
 .rcard h2{margin:0;font-size:34px;line-height:1.05}.rdate{color:var(--dim);font-size:14px}
@@ -75,8 +80,6 @@ button.go{background:var(--sign);color:#14181c}button.go:hover{background:#ffe07
 #rhlist button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:8px 12px;min-height:52px;background:#1f2d38}
 #rhlist button span{font:500 13px Barlow;color:var(--dim)}#rhlist button b{font:600 17px "Barlow Condensed"}
 @media (max-width:560px){.rgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.rgrid b{font-size:20px}.rcard{padding:16px}}
-#rprof{left:50%;transform:translateX(-50%);bottom:calc(max(14px,env(safe-area-inset-bottom)) + 52px);width:min(560px,calc(100vw - 420px));height:70px;background:rgba(16,24,31,.55);border-radius:10px;display:none}
-@media (max-width:760px){#ridehud{top:calc(max(14px,env(safe-area-inset-top)) + 140px);min-width:0;padding:6px 10px 8px}#ridehud .rbig{gap:10px}#ridehud .rbig b{font-size:26px}#ridehud .rbig div:first-child b{font-size:32px}#ridehud .rsub{font-size:11px}#rprof{width:calc(100vw - 28px);height:54px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 84px)}}
 .mode[aria-pressed=true]{background:#2c4a63;box-shadow:inset 0 0 0 2px var(--sign)}
 .row2{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .swatch{width:36px;height:36px;min-height:0;padding:0;border-radius:50%;border:3px solid transparent}
@@ -147,7 +150,8 @@ button.go{background:var(--sign);color:#14181c}button.go:hover{background:#ffe07
 <svg class="hud" id="arrow" viewBox="0 0 48 48"><path d="M24 3 42 40 24 31 6 40Z" fill="#ffd23f" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/></svg>
 <div class="hud" id="ghud"><div class="gl">Hunger</div><div class="hb"><i id="hbar"></i></div><div id="gscore"></div></div>
 <div class="hud" id="railhud"><div class="gl" id="rlabel">Next stop</div><div id="rnext"></div><div class="rrow"><span id="rinfo"></span><button id="roff">Get off (F)</button></div></div>
-<div class="hud" id="ridehud"><div class="rbig"><div><b id="rW">0</b><small>watts</small></div><div><b id="rC">0</b><small>rpm</small></div><div><b id="rH">–</b><small>bpm</small></div><div><b id="rS">0</b><small>km/h</small></div></div><div class="rrow2"><span id="rD"></span><span id="rT"></span><span id="rG"></span></div><div class="rsub" id="rL"></div><div class="rsub" id="rE"></div><div class="rsub" id="rsrc"></div><button id="rend">End ride</button></div>
+<div class="hud" id="ridehud"><div class="rbar"><div><b id="rW">0</b><small>W</small></div><div><b id="rC">0</b><small>rpm</small></div><div><b id="rH">–</b><small>bpm</small></div><div><b id="rS">0</b><small>km/h</small></div><div><b id="rD">0</b><small>km</small></div><div><b id="rT">0:00</b><small>time</small></div><div><b id="rG">0%</b><small>grade</small></div><button id="rend">End</button></div><div class="rsub"><span id="rL"></span> · <span id="rsrc"></span></div></div>
+<div id="rturn" aria-label="Pick a turn"></div>
 <canvas class="hud" id="rprof"></canvas>
 <div class="hud" id="toast"></div>
 <div class="hud" id="keys"><b>W/↑</b> drive · <b>S/↓</b> brake/reverse · <b>A D</b> steer · <b>Space</b> handbrake · <b>C</b> camera · <b>M</b> map · <b>R</b> reset · <b>T</b> time · <b>Y</b> weather · <b>X</b> Christmas · <b>Esc</b> menu</div>
