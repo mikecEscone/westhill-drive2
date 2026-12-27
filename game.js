@@ -4230,10 +4230,20 @@ $('start').addEventListener('click', () => {
     if (state.mode === 'deliver') { state.score = 0; state.drops = 0; state.time = 25; newDelivery(); }
     else if (state.mode !== 'bike') setTarget(null);
   }
-  $('menu').style.display = 'none'; state.screen = 'drive'; showHUD(true); gullOn ? gullCamera(0, true) : bike.on ? bikeCamera(0, true) : updateCamera(0, true);
+  $('menu').style.display = 'none'; state.screen = 'drive'; showHUD(true); keepAwake(true); gullOn ? gullCamera(0, true) : bike.on ? bikeCamera(0, true) : updateCamera(0, true);
   if (fresh && bike.on) {} else if (fresh && gullOn) toast('You\'re a Westhill gull', 'Hunt for scran. Swoop low to grab it'); else if (fresh) toast(state.mode === 'deliver' ? 'Go! Follow the yellow route' : 'Enjoy the drive', state.mode === 'deliver' ? 'Stop at the beacon to deliver' : 'Press M for the map');
 });
+// keep the screen on while playing (indoor rides especially: hands on the bars, not the screen)
+let wakeL = null;
+async function keepAwake(on) {
+  try {
+    if (on) { if (!wakeL && navigator.wakeLock && document.visibilityState === 'visible') { wakeL = await navigator.wakeLock.request('screen'); wakeL.addEventListener('release', () => { wakeL = null; }); } }
+    else if (wakeL) { const w = wakeL; wakeL = null; await w.release(); }
+  } catch { wakeL = null; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.screen === 'drive') keepAwake(true); });
 function openMenu(msg) {
+  keepAwake(false);
   state.screen = 'menu'; showHUD(false); $('menu').style.display = 'grid';
   startLabel();
   $('loadtxt').textContent = msg || 'Westhill is ready.'; bestLine();
