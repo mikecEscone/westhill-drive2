@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Westhill Drive</title>
+<meta name="claude:search" content="A 3D driving game set in Westhill, Aberdeenshire, built from real OpenStreetMap-derived roads, buildings, car parks and terrain, with the surrounding hills on the horizon. Drive a car around the town's real streets in free roam, or race against the clock delivering parcels to local landmarks with a minimap and route guidance. Also has e-bike, seagull and indoor trainer modes, where a Bluetooth smart bike's power drives a rider round a hilly loop, like Zwift. Low-poly open-world car game, like a small-town driving simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--slate:#17222b;--panel:rgba(16,24,31,.82);--ink:#f3f1ea;--dim:#a9b4bc;--blue:#2f7fd6;--sign:#ffd23f;--red:#e5484d;--green:#3fbf7f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0e151b;color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;pointer-events:none;z-index:2}
+h1,h2,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
+button{font:600 17px "Barlow Condensed",Barlow,sans-serif;letter-spacing:.02em;color:var(--ink);background:#253542;border:0;border-radius:10px;min-height:44px;padding:0 18px;cursor:pointer;pointer-events:auto}
+button:hover{background:#30455a}button:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+button.go{background:var(--sign);color:#14181c}button.go:hover{background:#ffe07a}
+/* street plate, Scottish style: white plate, black lettering, thin border */
+#street{top:max(14px,env(safe-area-inset-top));left:14px;background:#fbfbf7;color:#111;border:3px solid #111;outline:3px solid #fbfbf7;border-radius:4px;padding:2px 14px;font:700 24px/1.25 "Barlow Condensed",sans-serif;display:none;max-width:calc(100vw - 230px)}
+#street small{display:block;font:600 12px/1.2 Barlow,sans-serif;color:#555;letter-spacing:.04em}
+#mini{top:max(14px,env(safe-area-inset-top));right:14px;width:190px;height:190px;border-radius:50%;border:3px solid rgba(255,255,255,.85);box-shadow:0 6px 24px rgba(0,0,0,.45);display:none;background:#33402b}
+#clock{top:calc(max(14px,env(safe-area-inset-top)) + 202px);right:14px;width:196px;text-align:center;font:700 22px "Barlow Condensed";text-shadow:0 2px 8px rgba(0,0,0,.6);display:none}
+#speedo{right:18px;bottom:18px;width:170px;height:170px;display:none}
+#job{left:50%;transform:translateX(-50%);top:max(14px,env(safe-area-inset-top));background:var(--panel);border-radius:14px;padding:8px 18px;text-align:center;display:none;min-width:240px}
+#job .to{font:600 13px Barlow;color:var(--dim)}
+#job .dest{font:700 24px/1.15 "Barlow Condensed";color:var(--sign)}
+#job .row{display:flex;gap:16px;justify-content:center;font:600 18px "Barlow Condensed"}
+#job .t.low{color:var(--red)}
+#arrow{left:50%;top:118px;width:46px;height:46px;margin-left:-23px;display:none;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))}
+#toast{left:50%;top:42%;transform:translate(-50%,-50%);font:700 44px/1.1 "Barlow Condensed";text-align:center;text-shadow:0 4px 18px rgba(0,0,0,.6);opacity:0;transition:opacity .3s}
+#toast small{display:block;font:600 20px Barlow}
+#keys{left:14px;bottom:14px;font:500 13px Barlow;color:var(--dim);background:var(--panel);padding:8px 12px;border-radius:10px;display:none}
+#keys b{color:var(--ink);font-weight:600}
+#topbtns{position:fixed;z-index:3;left:14px;top:76px;display:none;gap:8px;flex-direction:column}
+#topbtns button{min-height:40px;padding:0 14px;background:var(--panel)}
+/* menu */
+#menu{position:fixed;inset:0;z-index:5;display:flex;overflow:auto;padding:16px;background:linear-gradient(180deg,rgba(10,16,22,.25),rgba(10,16,22,.72))}
+.card{margin:auto;width:min(560px,100%);background:rgba(17,26,33,.9);border-radius:22px;padding:28px 28px 24px;box-shadow:0 30px 80px rgba(0,0,0,.5);backdrop-filter:blur(8px)}
+.card h1{font-size:52px;line-height:1.02;margin:0;letter-spacing:.01em}
+.card h1 span{color:var(--sign)}
+.card p{color:var(--dim);margin:8px 0 18px;max-width:60ch}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.mode{background:#22313d;border-radius:14px;padding:14px;text-align:left;min-height:100px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;justify-content:flex-start}
+.mode b{font:700 22px "Barlow Condensed"}.mode span{font:400 14px/1.35 Barlow;color:var(--dim);letter-spacing:0}
+.mode.gullmode{min-height:0}.mode.ridemode{grid-column:1/-1;min-height:0}
+#ridecfg{display:none;background:#1c2a35;border-radius:14px;padding:12px;margin:-6px 0 16px}
+#ridecfg .row2 button.on{background:#17a398;color:#fff}
+#rstat{margin:8px 0 10px;font-size:14px;color:var(--dim)}
+.rset{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px;font:500 15px Barlow}
+.rset input[type=number]{width:90px;font:600 16px Barlow;background:#253542;color:var(--ink);border:0;border-radius:8px;padding:8px 10px;min-height:40px}
+.rset input[type=range]{flex:1;max-width:220px;accent-color:#17a398}
+#ridehud{left:50%;transform:translateX(-50%);top:max(14px,env(safe-area-inset-top));background:var(--panel);border-radius:14px;padding:8px 16px 10px;text-align:center;display:none;min-width:300px}
+#ridehud .rbig{display:flex;gap:18px;justify-content:center}
+#ridehud .rbig div{display:flex;flex-direction:column;align-items:center;min-width:52px}
+#ridehud .rbig b{font:700 34px/1 "Barlow Condensed"}#ridehud .rbig div:first-child b{color:var(--sign);font-size:42px}
+#ridehud .rbig small{font:600 12px Barlow;color:var(--dim)}
+#ridehud .rrow2{display:flex;gap:14px;justify-content:center;font:600 18px "Barlow Condensed";margin-top:4px}
+#ridehud .rsub{font:500 13px Barlow;color:var(--dim)}
+#rend{min-height:32px;padding:0 14px;margin-top:6px;border-radius:16px;font:700 14px Barlow;background:#3a2a2a}
+.rov{position:fixed;inset:0;z-index:8;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(8,12,16,.8);overflow:auto}
+.rcard{width:min(620px,100%);max-height:100%;overflow:auto;background:#16212a;border-radius:20px;padding:20px 22px;box-shadow:0 20px 60px #000}
+.rcard h2{margin:0;font-size:34px;line-height:1.05}.rdate{color:var(--dim);font-size:14px}
+.rpb{color:var(--sign);font:700 17px "Barlow Condensed";min-height:4px;margin:4px 0}
+.rgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.rgrid div{background:#1f2d38;border-radius:12px;padding:8px 10px;display:flex;flex-direction:column}
+.rgrid b{font:700 24px/1.1 "Barlow Condensed"}.rgrid small{font:500 12px Barlow;color:var(--dim)}
+#rsgraph{width:100%;height:120px;background:#1f2d38;border-radius:12px;display:block}
+.rchk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--dim);margin:10px 0 4px}.rchk input{width:20px;height:20px;accent-color:#17a398}
+.rbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#rsmsg,.rnote{font-size:14px;color:var(--dim);margin:8px 0 0}
+#rhlist{display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto}
+#rhlist button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:8px 12px;min-height:52px;background:#1f2d38}
+#rhlist button span{font:500 13px Barlow;color:var(--dim)}#rhlist button b{font:600 17px "Barlow Condensed"}
+@media (max-width:560px){.rgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.rgrid b{font-size:20px}.rcard{padding:16px}}
+#rprof{left:50%;transform:translateX(-50%);bottom:calc(max(14px,env(safe-area-inset-bottom)) + 52px);width:min(560px,calc(100vw - 420px));height:70px;background:rgba(16,24,31,.55);border-radius:10px;display:none}
+@media (max-width:760px){#ridehud{top:calc(max(14px,env(safe-area-inset-top)) + 140px);min-width:0;padding:6px 10px 8px}#ridehud .rbig{gap:10px}#ridehud .rbig b{font-size:26px}#ridehud .rbig div:first-child b{font-size:32px}#ridehud .rsub{font-size:11px}#rprof{width:calc(100vw - 28px);height:54px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 84px)}}
+.mode[aria-pressed=true]{background:#2c4a63;box-shadow:inset 0 0 0 2px var(--sign)}
+.row2{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.swatch{width:36px;height:36px;min-height:0;padding:0;border-radius:50%;border:3px solid transparent}
+.swatch[aria-pressed=true]{border-color:#fff}
+.q{min-height:40px;font-size:16px;background:#22313d}.q[aria-pressed=true]{background:#2c4a63;box-shadow:inset 0 0 0 2px var(--sign)}
+.label{font:600 13px Barlow;color:var(--dim);margin:0 0 6px}
+#load{margin-top:16px;height:8px;border-radius:4px;background:#22313d;overflow:hidden}
+#load i{display:block;height:100%;width:0;background:var(--sign);transition:width .2s}
+#loadtxt{font:500 13px Barlow;color:var(--dim);margin-top:6px}
+#start{width:100%;margin-top:16px;font-size:22px;min-height:52px}
+#start:disabled{opacity:.5;cursor:default}
+.credit{font:400 12px/1.4 Barlow;color:#7f8c95;margin-top:14px}
+.credit a{color:#9fb6c8}
+/* big map */
+#map{position:fixed;inset:0;z-index:4;display:none;background:rgba(8,12,16,.94);padding:14px;gap:14px;grid-template-columns:minmax(0,1fr) 260px}
+#map canvas{width:100%;height:100%;border-radius:14px;background:#33402b;touch-action:none}
+#map aside{display:flex;flex-direction:column;gap:8px;min-height:0}
+#map aside h2{margin:0;font-size:28px}
+#map aside p{margin:0;color:var(--dim);font-size:14px}
+#places{overflow:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px;flex:1}
+#places button{text-align:left;font:500 15px Barlow;min-height:40px;background:#1e2b35}
+@media(max-width:760px){#map{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 220px}.card h1{font-size:40px}.card{padding:20px}.card p{font-size:15px}.mode{min-height:0;padding:10px}.mode span{font-size:13px}
+#menu{place-items:start center;overflow:auto}
+#street{font-size:17px;padding:1px 10px;max-width:calc(100vw - 160px)}#street small{font-size:10px}
+#topbtns{flex-direction:row;top:calc(max(14px,env(safe-area-inset-top)) + 56px);gap:6px}#topbtns button{min-height:36px;padding:0 10px;font-size:14px}
+#mini{width:124px;height:124px}#clock{top:calc(max(14px,env(safe-area-inset-top)) + 134px);width:130px;font-size:18px}
+#speedo{width:104px;height:104px;top:auto;right:auto;left:50%;margin-left:-52px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 74px)}
+#job{top:calc(max(14px,env(safe-area-inset-top)) + 140px);bottom:auto;min-width:0;padding:6px 12px;max-width:calc(100vw - 24px)}#job .dest{font-size:19px}#job .row{font-size:15px;gap:10px}#job .to{font-size:11px}
+#arrow{top:calc(max(14px,env(safe-area-inset-top)) + 228px);width:38px;height:38px;margin-left:-19px}
+#toast{font-size:28px;top:38%;width:90vw}#toast small{font-size:15px}
+#touch button{width:64px;height:64px;font-size:24px}#touch div{gap:8px}}
+/* touch */
+#railhud{left:50%;transform:translateX(-50%);top:max(14px,env(safe-area-inset-top));background:var(--panel);border-radius:14px;padding:8px 18px 10px;text-align:center;display:none;min-width:260px;pointer-events:auto}
+@media (max-width:700px){#railhud{top:calc(max(14px,env(safe-area-inset-top)) + 160px);min-width:220px;padding:6px 12px 8px}#rnext{font-size:20px}}
+#railhud .gl{font:600 13px Barlow;color:var(--dim)}
+#rnext{font:700 24px/1.15 "Barlow Condensed";color:#d7b3ff}
+#railhud .rrow{display:flex;gap:12px;align-items:center;justify-content:center;font:600 15px Barlow;color:var(--dim);margin-top:4px}
+#roff{min-height:34px;padding:0 14px;border-radius:17px;background:#6a2c91;color:#fff;font:700 15px Barlow}
+#ghud{left:50%;transform:translateX(-50%);top:max(14px,env(safe-area-inset-top));background:var(--panel);border-radius:14px;padding:8px 18px 10px;text-align:center;display:none;min-width:250px}
+#ghud .gl{font:600 13px Barlow;color:var(--dim)}
+#ghud .hb{height:12px;border-radius:6px;background:rgba(255,255,255,.15);overflow:hidden;margin:4px 0 6px}
+#ghud .hb i{display:block;height:100%;width:80%;background:#5cc46a;transition:width .3s}
+#gscore{font:600 17px "Barlow Condensed"}
+#btouch{position:fixed;z-index:3;right:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 92px);display:none}
+#btouch button{min-width:84px;height:48px;border-radius:24px;background:rgba(20,30,38,.7);border:2px solid rgba(255,255,255,.35);font:700 17px "Barlow Condensed"}
+#shot{position:fixed;inset:0;z-index:9;background:rgba(8,12,16,.88);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px}
+#shot img{max-width:92vw;max-height:72vh;border-radius:10px;box-shadow:0 8px 30px #000}
+#shot .row{display:flex;gap:10px}#shot button,#shot .btn{min-height:44px;padding:0 20px;border-radius:22px;background:var(--panel);color:#fff;font:700 17px Barlow;display:inline-flex;align-items:center;text-decoration:none}
+#shot small{color:#aab;font:500 13px Barlow}
+#gtouch{position:fixed;z-index:3;right:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 92px);display:none;gap:10px}
+#gtouch button{min-width:84px;height:48px;border-radius:24px;background:rgba(20,30,38,.7);border:2px solid rgba(255,255,255,.35);font:700 17px "Barlow Condensed"}
+#gtouch button.on{background:rgba(255,210,63,.75);color:#111}
+#touch{position:fixed;inset:auto 0 0 0;z-index:3;display:none;justify-content:space-between;padding:0 14px max(14px,env(safe-area-inset-bottom));pointer-events:none}
+#touch div{display:flex;gap:12px;pointer-events:auto}
+#touch button{width:76px;height:76px;border-radius:50%;background:rgba(20,30,38,.7);font-size:28px;border:2px solid rgba(255,255,255,.35)}
+#touch button.on{background:rgba(255,210,63,.75);color:#111}
+@media (prefers-reduced-motion:reduce){#toast,#load i{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div class="hud" id="street"></div>
+<canvas class="hud" id="mini" width="380" height="380"></canvas>
+<div class="hud" id="clock"></div>
+<canvas class="hud" id="speedo" width="340" height="340"></canvas>
+<div class="hud" id="job"><div class="to">Deliver to</div><div class="dest" id="dest"></div><div class="row"><span id="dist"></span><span class="t" id="time"></span><span id="score"></span></div></div>
+<svg class="hud" id="arrow" viewBox="0 0 48 48"><path d="M24 3 42 40 24 31 6 40Z" fill="#ffd23f" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/></svg>
+<div class="hud" id="ghud"><div class="gl">Hunger</div><div class="hb"><i id="hbar"></i></div><div id="gscore"></div></div>
+<div class="hud" id="railhud"><div class="gl" id="rlabel">Next stop</div><div id="rnext"></div><div class="rrow"><span id="rinfo"></span><button id="roff">Get off (F)</button></div></div>
+<div class="hud" id="ridehud"><div class="rbig"><div><b id="rW">0</b><small>watts</small></div><div><b id="rC">0</b><small>rpm</small></div><div><b id="rH">–</b><small>bpm</small></div><div><b id="rS">0</b><small>km/h</small></div></div><div class="rrow2"><span id="rD"></span><span id="rT"></span><span id="rG"></span></div><div class="rsub" id="rL"></div><div class="rsub" id="rE"></div><div class="rsub" id="rsrc"></div><button id="rend">End ride</button></div>
+<canvas class="hud" id="rprof"></canvas>
+<div class="hud" id="toast"></div>
+<div class="hud" id="keys"><b>W/↑</b> drive · <b>S/↓</b> brake/reverse · <b>A D</b> steer · <b>Space</b> handbrake · <b>C</b> camera · <b>M</b> map · <b>R</b> reset · <b>T</b> time · <b>Y</b> weather · <b>X</b> Christmas · <b>Esc</b> menu</div>
+<div id="topbtns"><button id="bMap">Map (M)</button><button id="bCam">Camera (C)</button><button id="bMenu">Menu</button><button id="bShot" aria-label="Take a photo">Photo (P)</button></div>
+<div id="shot"><img id="shotimg" alt="Your photo"><div class="row"><button id="shotshare">Share</button><a id="shotsave" class="btn">Save</a><button id="shotclose">Close</button></div><small>If Save does nothing, long-press or right-click the photo to save it</small></div>
+
+<div id="rsum" class="rov" role="dialog" aria-labelledby="rsh"><div class="rcard"><h2 id="rsh">Ride summary</h2><div class="rdate" id="rsdate"></div><div class="rpb" id="rspb"></div><div class="rgrid" id="rsgrid"></div><canvas id="rsgraph"></canvas><label class="rchk"><input type="checkbox" id="rsgps"> Include the Westhill map (set it as a Virtual Ride on Strava)</label><div class="rbtns"><button id="rsexp" class="go">Save for Strava</button><button id="rshist">History</button><button id="rsagain">Ride again</button><button id="rsclose">Close</button></div><p id="rsmsg" role="status"></p></div></div>
+<div id="rhist" class="rov" role="dialog" aria-labelledby="rhh"><div class="rcard"><h2 id="rhh">Ride history</h2><div class="rgrid" id="rhpb"></div><div id="rhlist"></div><div class="rbtns"><button id="rhclose">Close</button></div><p class="rnote">Saved on this device only.</p></div></div>
+
+<div id="touch"><div><button id="tL" aria-label="Steer left">◀</button><button id="tR" aria-label="Steer right">▶</button></div><div><button id="tB" aria-label="Brake">■</button><button id="tG" aria-label="Accelerate">▲</button></div></div>
+
+<div id="btouch"><button id="tBell" aria-label="Ring bell">Bell</button></div>
+<div id="gtouch"><button id="tP" aria-label="Poo">Poo</button><button id="tS" aria-label="Squawk">Squawk</button></div>
+
+<div id="map"><canvas id="bigmap"></canvas><aside><h2>Westhill</h2><p id="maphelp">Tap the map to set a waypoint, or pick a place to drive to.</p><div id="places"></div><button id="closeMap" class="go">Back to driving</button></aside></div>
+
+<div id="menu">
+  <div class="card">
+    <h1>Westhill <span>Drive</span></h1>
+    <p>Real streets, real hills, real landmarks. Every road, house and hill in Westhill, Aberdeenshire, rebuilt from open map data.</p>
+    <div class="label">Mode</div>
+    <div class="modes">
+      <button class="mode" data-mode="free" aria-pressed="true"><b>Free roam</b><span>Cruise round town at your own pace. Set waypoints on the map.</span></button>
+      <button class="mode" data-mode="deliver" aria-pressed="false"><b>Deliveries</b><span>Race the clock dropping parcels at local landmarks. Don't bump them.</span></button>
+      <button class="mode" data-mode="bike" aria-pressed="false"><b>E-bike</b><span>Hire a pedal-assist bike and ride between docking stations. Mind the hills and your battery.</span></button>
+      <button class="mode gullmode" data-mode="gull" aria-pressed="false"><b>Seagull</b><span>Fly round Westhill on the scrounge. Swoop on dropped chips, nick folk's sausage rolls, squawk, and keep your belly full.</span></button>
+      <button class="mode ridemode" data-mode="ride" aria-pressed="false"><b>Indoor ride</b><span>Hook up your Wattbike or smart trainer and ride a loop of Westhill. Real hills, real watts, and the family to chase.</span></button>
+    </div>
+    <div id="ridecfg">
+      <div class="row2"><button id="rconn" class="q">Connect trainer</button><button id="rhrb" class="q">Connect heart rate</button><button id="rhistb" class="q">Ride history</button></div>
+      <p id="rstat" role="status"></p>
+      <div class="rset"><label for="rkg">Your weight (kg)</label><input id="rkg" type="number" inputmode="numeric" min="30" max="160" step="1"></div>
+      <div class="rset"><label for="rdiff">Hill feel <span id="rdiffv"></span></label><input id="rdiff" type="range" min="0" max="100" step="10"></div>
+    </div>
+    <div class="label">Car colour</div>
+    <div class="row2" id="colours"></div>
+    <div class="label" style="margin-top:14px">Time of day</div>
+    <div class="row2" id="tod"><button class="q" data-v="live">Live clock</button><button class="q" data-v="day">Afternoon</button><button class="q" data-v="eve">Evening</button><button class="q" data-v="night">Night</button></div>
+    <div class="label" style="margin-top:14px">Weather</div>
+    <div class="row2" id="wx"><button class="q" data-v="clear">Clear</button><button class="q" data-v="rain">Rain</button><button class="q" data-v="haar">Haar</button><button class="q" data-v="snow">Snow</button></div>
+    <div class="label" style="margin-top:14px">Season</div>
+    <div class="row2" id="season"><button class="q" data-v="normal">Normal</button><button class="q" data-v="xmas">Christmas</button></div>
+    <div class="label" style="margin-top:14px">Graphics</div>
+    <div class="row2" id="qual"><button class="q" data-q="high">High detail</button><button class="q" data-q="balanced">Balanced (faster)</button></div>
+    <div id="load"><i></i></div><div id="loadtxt">Loading Westhill…</div>
+    <button id="start" class="go" disabled>Loading…</button>
+    <div class="label" id="best" style="margin-top:10px"></div>
+    <div class="credit">Map data © OpenStreetMap contributors via Overture Maps (ODbL). Terrain: Mapzen/AWS Terrain Tiles. A fan-made game, layout simplified in places.</div>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
