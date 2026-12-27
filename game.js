@@ -2812,7 +2812,7 @@ setTimeout(getDL, 0);
 async function saveFile(name, data, txtName) { // -> message for the viewer
   const dl = await getDL();
   if (dl) {
-    try { await dl.save({ filename: txtName || name, data }); return txtName ? 'Saved. Delete ".txt" from the end of the name, then upload it at strava.com/upload/select' : 'Saved'; }
+    try { await dl.save({ filename: txtName || name, data }); return txtName ? 'Saved. Delete ".txt" from the end of the name, then upload it to Strava or Garmin Connect' : 'Saved'; }
     catch (e) { const c = e && e.code; return c === 'declined' ? 'Not saved' : c === 'rate_limited' ? 'One moment, then try again' : c === 'host_unavailable' ? 'This app can\'t save files. Open the game in a browser to save it.' : 'Saving isn\'t available here'; }
   }
   try { const u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])), a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return 'Saved to your downloads'; }
