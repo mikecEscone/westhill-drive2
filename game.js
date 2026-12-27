@@ -607,7 +607,8 @@ function buildRoads() {
   pk.receiveShadow = true; scene.add(pk); roadMats.push(pk.material);
   const lm2 = new THREE.Mesh(lines.build(), new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }));
   lm2.receiveShadow = true; scene.add(lm2);
-  // street lamps
+  // street lamps (drop any that landed on another road, e.g. at a junction mouth)
+  lamps.splice(0, lamps.length, ...lamps.filter(([x, z]) => { const r = nearestRoad(x, z, true); return !r || r.edge > .25; }));
   const gb = new GB(), grey = new THREE.Color('#6d7378'), head = new THREE.Color('#d9d6c8');
   gb.geo(new THREE.CylinderGeometry(.07, .1, 6.2, 6), mat4(0, 3.1, 0), grey);
   gb.geo(new THREE.BoxGeometry(.08, .08, 1.3), mat4(0, 6.1, .6), grey);
@@ -2616,6 +2617,19 @@ function edgeDir(ei, fwd, atEnd) { // unit direction ~10 m into the edge from it
 function appendEdge(ei, fwd, k) {
   const T = TR.trk, e = edges[ei], raw = edgePts(ei, fwd), n = raw.length, off = clamp(e.w / 2 - 1.2, .8, 3.2), pts = [];
   for (let i = 0; i < n; i++) { const a = raw[Math.max(0, i - 1)], b = raw[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1; pts.push([raw[i][0] + dz / L * off, raw[i][1] - dx / L * off]); }
+  if (T.x.length) { // round the corner: cut the last few metres of the old edge and the first few of the new, join them with a curve
+    const pr = TR.recs[TR.recs.length - 1], [jx, jz] = raw[0], Rt = Math.min(off + 5, edges[pr.ei].len * .4), Rh = Math.min(off + 5, e.len * .4), minC = Math.max(TR.s + 6, pr.t0 + 1);
+    while (T.x.length > 2 && Math.hypot(T.x[T.x.length - 1] - jx, T.z[T.z.length - 1] - jz) < Rt && T.c[T.c.length - 2] > minC) { T.x.pop(); T.z.pop(); T.c.pop(); T.e.pop(); }
+    let h = 0; while (h < pts.length - 2 && Math.hypot(pts[h][0] - jx, pts[h][1] - jz) < Rh) h++;
+    pts.splice(0, h);
+    const n0 = T.x.length, ax = T.x[n0 - 1], az = T.z[n0 - 1], bx = T.x[n0 - 2], bz = T.z[n0 - 2], [cx, cz] = pts[0], [dx2, dz2] = pts[Math.min(1, pts.length - 1)];
+    let ux = ax - bx, uz = az - bz, vx = dx2 - cx, vz = dz2 - cz; const lu = Math.hypot(ux, uz) || 1, lv = Math.hypot(vx, vz) || 1; ux /= lu; uz /= lu; vx /= lv; vz /= lv;
+    const den = ux * vz - uz * vx; let qx = (ax + cx) / 2, qz = (az + cz) / 2;
+    if (Math.abs(den) > .15) { const t = ((cx - ax) * vz - (cz - az) * vx) / den; const t2 = ((cx - ax) * uz - (cz - az) * ux) / den; if (t > 0 && t < 12 && t2 < 0 && t2 > -12) { qx = ax + ux * t; qz = az + uz * t; } }
+    const curve = []; for (let i = 1; i < 6; i++) { const t = i / 6, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; curve.push([a * ax + b * qx + c * cx, a * az + b * qz + c * cz]); }
+    pts.unshift(...curve);
+    if (TR.recs.length) TR.recs[TR.recs.length - 1].t1 = T.c[T.c.length - 1];
+  }
   const t0 = T.c.length ? T.c[T.c.length - 1] : 0;
   let lx, lz; if (T.x.length) { lx = T.x[T.x.length - 1]; lz = T.z[T.z.length - 1]; } else { lx = pts[0][0]; lz = pts[0][1]; T.x.push(lx); T.z.push(lz); T.c.push(0); T.e.push(H(lx, lz)); }
   let carry = 0;
@@ -2643,13 +2657,16 @@ function junctionOpts(rec) {
     if (!isWant && ei === rec.ei && fwd !== rec.fwd) continue;
     const [ox, oz] = edgeDir(ei, fwd, false), ang = Math.atan2(ox * iz - oz * ix, ox * ix + oz * iz) * 180 / Math.PI;
     if (Math.abs(ang) > 165 && !isWant) continue;
-    if (!isWant && (e.cls === 'service' || e.cls === 'track') && cands.length > 1) continue;
+    const minor = !isWant && (e.cls === 'service' || e.cls === 'track' || e.len < 60 && nodes[eEnd(ei, fwd)].adj.length < 2); // car parks, tracks, stubs that just stop
     if (opts.some(o => o.ei === ei && o.fwd === fwd)) continue;
     const nL = TR.L.length, base = rec.k >= 0 ? rec.k + 1 : 0, ks = (TR.Lat.get(m) || []).filter(q => TR.L[q].ei === ei && TR.L[q].fwd === fwd);
     let k = isWant ? base % nL : null; if (k == null && ks.length) k = ks.reduce((b, q) => ((q - base) % nL + nL) % nL < ((b - base) % nL + nL) % nL ? q : b);
     const p = edgePts(ei, fwd), mid = p[Math.min(p.length - 1, Math.max(1, (p.length / 2) | 0))], r = nearestRoad(mid[0], mid[1], true);
-    opts.push({ ei, fwd, k: k == null ? -1 : k, ang, name: r && r.s.name || CLSNAME[e.cls] || 'Road' });
+    opts.push({ ei, fwd, k: k == null ? -1 : k, ang, minor, name: r && r.s.name || CLSNAME[e.cls] || 'Road' });
   }
+  if (opts.some(o => !o.minor)) for (let i = opts.length - 1; i >= 0; i--) if (opts[i].minor) opts.splice(i, 1);
+  const stub = o => edges[o.ei].len < 60 && nodes[eEnd(o.ei, o.fwd)].adj.length < 2 && !(want && want.ei === o.ei && want.fwd === o.fwd);
+  if (opts.some(o => !stub(o))) for (let i = opts.length - 1; i >= 0; i--) if (stub(opts[i])) opts.splice(i, 1);
   if (!opts.length) { opts.push({ ei: rec.ei, fwd: !rec.fwd, k: -1, ang: 180, name: 'Dead end', uturn: true }); return { m, opts, sel: 0 }; }
   opts.sort((a, b) => b.ang - a.ang);
   let def = -1;
