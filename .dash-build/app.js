@@ -15,7 +15,7 @@ dash.loader('sleep', {
 });
 
 dash.loader('days', {
-  description: 'Reads the 10 most recent daily summaries, then asks for the two 10-day windows before them, and keeps the Body Battery, resting heart rate, steps and stress columns.',
+  description: 'Reads the 10 most recent daily summaries, then asks for the two 10-day windows before them, and keeps the Body Battery, resting heart rate, steps, stress and intensity minutes columns. The weekly intensity goal is turned from seconds into minutes.',
   fn: async ({answer, call}) => {
     const pick = (a) => (Array.isArray(a) ? a : a && (a.records || a.items)) || null;
     const first = pick(answer);
@@ -37,7 +37,7 @@ dash.loader('days', {
     const seen = new Set();
     return all
       .filter((r) => r.calendarDate && !seen.has(r.calendarDate) && seen.add(r.calendarDate))
-      .map((r) => ({date: r.calendarDate, wake: v(r.bodyBatteryAtWakeTime), high: v(r.bodyBatteryHighestValue), low: v(r.bodyBatteryLowestValue), latest: v(r.bodyBatteryLatestValue), charged: v(r.bodyBatteryChargedValue), drained: v(r.bodyBatteryDrainedValue), rhr: v(r.restingHeartRateInBeatsPerMinute), steps: v(r.steps), stress: v(r.averageStressLevel), partial: !!r.is_partial_day}))
+      .map((r) => ({date: r.calendarDate, wake: v(r.bodyBatteryAtWakeTime), high: v(r.bodyBatteryHighestValue), low: v(r.bodyBatteryLowestValue), latest: v(r.bodyBatteryLatestValue), charged: v(r.bodyBatteryChargedValue), drained: v(r.bodyBatteryDrainedValue), rhr: v(r.restingHeartRateInBeatsPerMinute), steps: v(r.steps), stress: v(r.averageStressLevel), qualifier: v(r.stressQualifier), intensity_min: v(r.intensity_minutes), intensity_goal: r.intensityDurationGoalInSeconds == null ? null : Math.round(r.intensityDurationGoalInSeconds / 60), partial: !!r.is_partial_day}))
       .sort((a, b) => (a.date < b.date ? -1 : 1));
   },
 });
@@ -173,6 +173,45 @@ dash.calc('flags', {
   },
 });
 
+dash.calc('today', {
+  title: 'Today',
+  description: 'A rule of thumb from the latest morning with a Body Battery reading. Take it easy: Body Battery on waking under 50, or last night\'s sleep score under 60. Train hard: Body Battery 80 or more, sleep score 75 or more, and under 120 intensity minutes over the two days before. Otherwise go steady.',
+  inputs: ['sleep', 'days'],
+  fn: (sleep, days) => {
+    const d = days.filter((r) => r.wake != null).sort((a, b) => (a.date < b.date ? 1 : -1));
+    if (!d.length) return [];
+    const t = d[0];
+    const night = sleep.find((r) => r.date === t.date);
+    const score = night && night.score != null ? night.score : null;
+    const back = (n) => { const x = new Date(t.date + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - n); return x.toISOString().slice(0, 10); };
+    const recent = days.filter((r) => r.date === back(1) || r.date === back(2)).reduce((s, r) => s + Number(r.intensity_min || 0), 0);
+    const verdict = t.wake < 50 || (score != null && score < 60) ? 'easy' : t.wake >= 80 && score != null && score >= 75 && recent < 120 ? 'hard' : 'steady';
+    return [{date: t.date, verdict, sleep_score: score, wake: t.wake, recent_minutes: recent}];
+  },
+});
+
+dash.calc('weeks', {
+  title: 'Intensity minutes by week',
+  description: 'Garmin\'s daily intensity minutes (moderate plus twice vigorous) added up for each week starting on Monday, with the number of days each week holds and your weekly goal from Garmin.',
+  inputs: ['days'],
+  fn: (days) => {
+    const goalRow = days.filter((r) => r.intensity_goal != null).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const goal = goalRow ? goalRow.intensity_goal : null;
+    const by = new Map();
+    days.forEach((r) => {
+      const x = new Date(r.date + 'T00:00:00Z');
+      x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
+      const k = x.toISOString().slice(0, 10);
+      const w = by.get(k) || {date: k, minutes: 0, days: 0, full_days: 0};
+      w.minutes += Number(r.intensity_min || 0);
+      w.days += 1;
+      if (!r.partial) w.full_days += 1;
+      by.set(k, w);
+    });
+    return [...by.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).map((w) => ({date: w.date, minutes: w.minutes, days: w.days, complete: w.full_days === 7, goal, met: goal != null && w.minutes >= goal}));
+  },
+});
+
 function hcValue(name, src, field, fmt, cls) {
   dash.draw(name, (el) => {
     const d = dash.data(src);
@@ -184,6 +223,11 @@ function hcValue(name, src, field, fmt, cls) {
   });
 }
 const hcSigned = (v) => (v > 0 ? '+' + v : String(v));
+hcValue('today-date', 'today', 'date', (v) => hcDay(hcParse(v)));
+hcValue('today-sleep', 'today', 'sleep_score');
+hcValue('today-wake', 'today', 'wake');
+hcValue('today-recent', 'today', 'recent_minutes');
+hcValue('intensity-goal', 'weeks', 'goal');
 hcValue('lede-sleep', 'sleep7', 'avg_score');
 hcValue('lede-battery', 'battery7', 'avg_wake');
 hcValue('lede-work', 'work7', 'sessions');
@@ -228,11 +272,12 @@ function hcTip(el) {
   };
   return {show, hide: () => { t.hidden = true; }};
 }
-function hcFrame(el, rows, yMax, yTicks, yFmt, label) {
-  const W = Math.max(240, el.clientWidth || 600), H = 230, m = {t: 20, r: 16, b: 24, l: 34};
+function hcFrame(el, rows, yMax, yTicks, yFmt, label, opt) {
+  const yMin = (opt && opt.yMin) || 0;
+  const W = Math.max(240, el.clientWidth || 600), H = (opt && opt.H) || 230, m = {t: 20, r: 16, b: 24, l: 34};
   const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', label);
   const x = d3.scaleBand().domain(rows.map((r) => r.date)).range([m.l, W - m.r]).padding(0.25);
-  const y = d3.scaleLinear().domain([0, yMax]).range([H - m.b, m.t]);
+  const y = d3.scaleLinear().domain([yMin, yMax]).range([H - m.b, m.t]);
   svg.append('g').selectAll('line').data(yTicks).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', (d) => y(d)).attr('y2', (d) => y(d)).style('stroke', 'var(--cds-chart-grid)');
   svg.append('g').selectAll('text').data(yTicks).join('text').attr('class', 'hc-tick').attr('x', m.l - 6).attr('y', (d) => y(d)).attr('dy', '0.32em').attr('text-anchor', 'end').text(yFmt);
   const step = Math.max(1, Math.ceil(rows.length * 48 / (W - m.l - m.r)));
@@ -284,6 +329,50 @@ dash.draw('battery-chart', (el) => {
   ]);
 });
 
+function hcLine(name, field, cfg) {
+  dash.draw(name, (el) => {
+    const s = dash.data('days');
+    const rows = s.status === 'ok' ? s.data.filter((r) => r.date && r[field] != null).slice().sort((a, b) => d3.ascending(a.date, b.date)) : [];
+    if (!hcGate(el, s, rows.length > 0)) return;
+    const [lo, hi] = cfg.domain(rows.map((r) => Number(r[field])));
+    const f = hcFrame(el, rows, hi, d3.ticks(lo, hi, 4), (d) => d, cfg.label, {yMin: lo, H: 170});
+    const cx = (r) => f.x(r.date) + f.x.bandwidth() / 2, cy = (r) => f.y(Number(r[field]));
+    f.svg.append('path').attr('d', d3.line().x(cx).y(cy)(rows)).style('fill', 'none').style('stroke', dash.colors[0]).style('stroke-width', 1.5);
+    f.svg.append('g').selectAll('circle').data(rows).join('circle').attr('cx', cx).attr('cy', cy).attr('r', (r) => (cfg.flag(r) ? 4 : 2.5)).style('fill', (r) => (cfg.flag(r) ? 'var(--cds-chart-status-critical)' : dash.colors[0])).style('opacity', (r) => (r.partial ? 0.5 : 1));
+    const last = rows[rows.length - 1];
+    f.svg.append('text').attr('class', 'hc-val').attr('text-anchor', 'end').attr('x', cx(last) + 6).attr('y', cy(last) - 8).text(last[field]);
+    const hit = f.svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => f.x(r.date)).attr('width', f.x.bandwidth()).attr('y', f.m.t).attr('height', f.H - f.m.t - f.m.b).style('fill', 'transparent');
+    el.replaceChildren(f.svg.node());
+    hcHover(hit, hcTip(el), (r) => [hcDay(hcParse(r.date)) + (r.partial ? ' (day in progress)' : '')].concat(cfg.lines(r)));
+  });
+}
+hcLine('stress-chart', 'stress', {
+  label: 'Average stress level each day',
+  domain: (v) => [0, Math.max(50, Math.ceil(d3.max(v) / 10) * 10)],
+  flag: (r) => /stressful/.test(r.qualifier || ''),
+  lines: (r) => ['Average stress ' + r.stress, 'Garmin rated the day: ' + String(r.qualifier || 'not rated').replace(/_/g, ' ')],
+});
+hcLine('rhr-chart', 'rhr', {
+  label: 'Resting heart rate each day in beats per minute',
+  domain: (v) => [Math.floor((d3.min(v) - 2) / 5) * 5, Math.ceil((d3.max(v) + 2) / 5) * 5],
+  flag: () => false,
+  lines: (r) => ['Resting heart rate ' + r.rhr + ' bpm'],
+});
+
+dash.draw('intensity-chart', (el) => {
+  const s = dash.data('weeks');
+  const rows = s.status === 'ok' && Array.isArray(s.data) ? s.data.slice().sort((a, b) => d3.ascending(a.date, b.date)) : [];
+  if (!hcGate(el, s, rows.length > 0)) return;
+  const goal = rows[0].goal;
+  const top = Math.max(d3.max(rows, (r) => r.minutes), goal || 0) * 1.15 || 10;
+  const f = hcFrame(el, rows, top, d3.ticks(0, top, 4), (d) => d, 'Intensity minutes for each week against the weekly goal');
+  const bars = f.svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => f.x(r.date)).attr('width', f.x.bandwidth()).attr('y', (r) => f.y(r.minutes)).attr('height', (r) => Math.max(1, f.y(0) - f.y(r.minutes))).attr('rx', 2).style('fill', dash.colors[0]).style('fill-opacity', (r) => (r.complete ? 1 : 0.4));
+  f.svg.append('g').selectAll('text').data(rows).join('text').attr('class', 'hc-val').attr('text-anchor', 'middle').attr('x', (r) => f.x(r.date) + f.x.bandwidth() / 2).attr('y', (r) => f.y(r.minutes) - 5).text((r) => r.minutes);
+  if (goal != null) f.svg.append('line').attr('x1', f.m.l).attr('x2', f.x.range()[1]).attr('y1', f.y(goal)).attr('y2', f.y(goal)).style('stroke', 'var(--cds-chart-reference)').style('stroke-dasharray', '4 3');
+  el.replaceChildren(f.svg.node());
+  hcHover(bars, hcTip(el), (r) => ['Week from ' + hcDay(hcParse(r.date)), r.minutes + ' intensity minutes', goal == null ? 'No goal set' : (r.met ? 'Goal of ' + goal + ' met' : (goal - r.minutes) + ' short of the goal of ' + goal), r.complete ? 'All 7 days' : r.days + ' of 7 days so far or on record']);
+});
+
 function hcList(name, kind) {
   dash.draw(name, (ul) => {
     const d = dash.data('flags');
@@ -320,6 +409,9 @@ hcRows('work-rows', 'workouts', [{field: 'date', fmt: hcDate}, {field: 'type'}, 
 hcRows('effort-rows', 'efforts', [{field: 'date', fmt: hcDate}, {field: 'sport'}, {field: 'km', cls: 'hc-num'}, {field: 'pace'}, {field: 'avg_hr', cls: 'hc-num'}, {field: 'good', cls: 'hc-wrap'}, {field: 'bad', cls: 'hc-wrap'}]);
 
 dash.onData(() => {
+  const t = dash.data('today');
+  const verdict = t.status === 'ok' && Array.isArray(t.data) && t.data[0] ? t.data[0].verdict : null;
+  ['hard', 'steady', 'easy'].forEach((k) => document.querySelectorAll('.hc-v-' + k).forEach((n) => { n.hidden = verdict !== k; }));
   const e = dash.data('efforts');
   const has = e.status === 'ok' && Array.isArray(e.data) && e.data.length > 0;
   document.querySelectorAll('.hc-efforts-table').forEach((n) => { n.hidden = !has; });

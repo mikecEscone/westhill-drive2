@@ -15,6 +15,11 @@
 .hc-up{color:var(--color-ok)}
 .hc-down{color:var(--color-bad)}
 .hc-chart{position:relative;min-height:230px}
+.hc-short{min-height:170px}
+.hc-verdict{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);margin:var(--cds-gap-xs) 0 var(--cds-gap-sm)}
+.hc-v-hard{color:var(--color-ok)}
+.hc-v-easy{color:var(--color-bad)}
+.hc-chart+.hc-label{margin-top:var(--cds-gap-md)}
 .hc-chart svg{display:block;overflow:visible}
 .hc-tick{font-size:var(--cds-font-size-caption);fill:var(--cds-text-secondary);font-variant-numeric:tabular-nums}
 .hc-val{font-size:var(--cds-font-size-caption);fill:var(--color-fg);font-variant-numeric:tabular-nums}
@@ -41,6 +46,14 @@
     <h1 class="hc-title">Health check</h1>
     <p class="hc-lede">Over your last 7 nights your sleep score averaged <b class="dash-skeleton" data-draw="lede-sleep" data-source="sleep7" data-field="avg_score" data-row="0">—</b>, you woke with a Body Battery of <b class="dash-skeleton" data-draw="lede-battery" data-source="battery7" data-field="avg_wake" data-row="0">—</b> on average, and you logged <b class="dash-skeleton" data-draw="lede-work" data-source="work7" data-field="sessions" data-row="0">—</b> workouts in the last 7 days.</p>
   </header>
+
+  <section class="hc-card" id="today" data-embeddable>
+    <p class="hc-label">Today, going by the morning of <b data-draw="today-date" data-source="today" data-field="date" data-row="0">—</b></p>
+    <p class="hc-verdict hc-v-hard" hidden>Good day to train hard.</p>
+    <p class="hc-verdict hc-v-steady" hidden>Go steady today.</p>
+    <p class="hc-verdict hc-v-easy" hidden>Take it easy today.</p>
+    <p class="hc-sub">Last night's sleep score was <b data-draw="today-sleep" data-source="today" data-field="sleep_score" data-row="0">—</b>, you woke with a Body Battery of <b data-draw="today-wake" data-source="today" data-field="wake" data-row="0">—</b>, and you logged <b data-draw="today-recent" data-source="today" data-field="recent_minutes" data-row="0">—</b> intensity minutes over the two days before. This is a simple rule of thumb, not medical advice. Open Sources to see the rule.</p>
+  </section>
 
   <section class="hc-tiles" id="tiles">
     <div class="hc-card" id="tile-sleep" data-embeddable>
@@ -85,6 +98,21 @@
     <h2 class="hc-h2">Body Battery, day by day</h2>
     <p class="hc-cap">Each bar runs from the day's lowest level up to the level you woke at, marked with a dot. A tall bar means you used a lot of what you recharged. Highlighted dots are mornings that started under 50.</p>
     <div class="hc-chart dash-skeleton" data-draw="battery-chart" data-source="days"></div>
+  </section>
+
+  <section class="hc-card" id="stress-rhr" data-embeddable>
+    <h2 class="hc-h2">Stress and resting heart rate</h2>
+    <p class="hc-cap">Garmin's average stress for each day, from 0 to 100, with the days Garmin rated as stressful highlighted. Below it is your resting heart rate in beats per minute. A resting heart rate that climbs for several days in a row often means poor recovery or a bug coming on.</p>
+    <p class="hc-label">Average stress</p>
+    <div class="hc-chart hc-short dash-skeleton" data-draw="stress-chart" data-source="days"></div>
+    <p class="hc-label">Resting heart rate</p>
+    <div class="hc-chart hc-short dash-skeleton" data-draw="rhr-chart" data-source="days"></div>
+  </section>
+
+  <section class="hc-card" id="intensity" data-embeddable>
+    <h2 class="hc-h2">Intensity minutes, week by week</h2>
+    <p class="hc-cap">Garmin's intensity minutes count moderate minutes once and vigorous minutes twice. The dashed line is your weekly goal of <b data-draw="intensity-goal" data-source="weeks" data-field="goal" data-row="0">—</b> minutes. Weeks start on Monday. Faded bars are weeks with days missing or still to come.</p>
+    <div class="hc-chart dash-skeleton" data-draw="intensity-chart" data-source="weeks"></div>
   </section>
 
   <section class="hc-card" id="runs-rides" data-embeddable>
