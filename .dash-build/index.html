@@ -1,0 +1,128 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+.hc{display:flex;flex-direction:column;gap:var(--cds-gap-xl);font-family:var(--font-anthropic-sans);color:var(--color-fg)}
+.hc-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);margin:0 0 var(--cds-gap-sm)}
+.hc-lede{margin:0;font-size:var(--cds-font-size-body);max-width:70ch}
+.hc-h2{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:0 0 var(--cds-gap-xs)}
+.hc-cap{margin:0 0 var(--cds-gap-md);font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);max-width:75ch}
+.hc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--cds-gap-md)}
+.hc-card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg);min-width:0}
+.hc-label{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin:0}
+.hc-big{font-family:var(--font-anthropic-serif);font-weight:400;font-size:2.6rem;line-height:1.1;margin:var(--cds-gap-xs) 0;font-variant-numeric:tabular-nums;display:inline-block;min-width:1.5ch}
+.hc-sub{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin:0;font-variant-numeric:tabular-nums}
+.hc-sub b,.hc-lede b{font-weight:var(--cds-font-weight-medium);color:var(--color-fg)}
+.hc-up{color:var(--color-ok)}
+.hc-down{color:var(--color-bad)}
+.hc-chart{position:relative;min-height:230px}
+.hc-chart svg{display:block;overflow:visible}
+.hc-tick{font-size:var(--cds-font-size-caption);fill:var(--cds-text-secondary);font-variant-numeric:tabular-nums}
+.hc-val{font-size:var(--cds-font-size-caption);fill:var(--color-fg);font-variant-numeric:tabular-nums}
+.hc-tip{position:absolute;pointer-events:none;background:var(--cds-surface-popover);border:1px solid var(--cds-border);box-shadow:var(--cds-shadow-popover);border-radius:var(--cds-radius);padding:var(--cds-pad-sm);font-size:var(--cds-font-size-caption);color:var(--cds-text-secondary);white-space:nowrap;z-index:2}
+.hc-tip-h{color:var(--color-fg);font-weight:var(--cds-font-weight-medium)}
+.hc-note{margin:0;padding:var(--cds-pad-md) 0;color:var(--color-fg-muted);font-size:var(--cds-font-size-body)}
+.hc-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:var(--cds-gap-md)}
+.hc-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--cds-gap-sm);min-height:2em}
+.hc-list li{font-size:var(--cds-font-size-body);padding-left:var(--cds-pad-md);border-left:3px solid var(--color-border-line)}
+.hc-list.hc-good li{border-left-color:var(--color-ok)}
+.hc-list.hc-bad li{border-left-color:var(--color-bad)}
+.hc-area{display:block;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.hc-scroll{overflow-x:auto}
+.hc-table{border-collapse:collapse;width:100%;font-size:var(--cds-font-size-body);font-variant-numeric:tabular-nums}
+.hc-table th{text-align:left;font-weight:var(--cds-font-weight-medium);font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);padding:var(--cds-pad-xs) var(--cds-pad-sm);border-bottom:1px solid var(--color-border-line);white-space:nowrap}
+.hc-table td{padding:var(--cds-pad-xs) var(--cds-pad-sm);border-bottom:1px solid var(--color-border-line);vertical-align:top}
+.hc-table .hc-num{text-align:right}
+.hc-table td.hc-wrap{min-width:16ch}
+.hc-table td:first-child{white-space:nowrap}
+.hc-label+.hc-list{margin-top:var(--cds-gap-sm)}
+</style>
+<div class="hc">
+  <header id="summary">
+    <h1 class="hc-title">Health check</h1>
+    <p class="hc-lede">Over your last 7 nights your sleep score averaged <b class="dash-skeleton" data-draw="lede-sleep" data-source="sleep7" data-field="avg_score" data-row="0">—</b>, you woke with a Body Battery of <b class="dash-skeleton" data-draw="lede-battery" data-source="battery7" data-field="avg_wake" data-row="0">—</b> on average, and you logged <b class="dash-skeleton" data-draw="lede-work" data-source="work7" data-field="sessions" data-row="0">—</b> workouts in the last 7 days.</p>
+  </header>
+
+  <section class="hc-tiles" id="tiles">
+    <div class="hc-card" id="tile-sleep" data-embeddable>
+      <p class="hc-label">Sleep score, average of last 7 nights</p>
+      <div class="hc-big dash-skeleton" data-draw="tile-sleep-score" data-source="sleep7" data-field="avg_score" data-row="0">—</div>
+      <p class="hc-sub">Garmin's 0 to 100 rating of each night. <b data-draw="tile-sleep-hours" data-source="sleep7" data-field="avg_hours" data-row="0">—</b> hours asleep on average, <b data-draw="tile-sleep-good" data-source="sleep7" data-field="good_nights" data-row="0">—</b> nights at 80 or better.</p>
+    </div>
+    <div class="hc-card" id="tile-battery" data-embeddable>
+      <p class="hc-label">Body Battery on waking, average of last 7 days</p>
+      <div class="hc-big dash-skeleton" data-draw="tile-battery-wake" data-source="battery7" data-field="avg_wake" data-row="0">—</div>
+      <p class="hc-sub">Garmin's 0 to 100 estimate of your energy reserves. <b data-draw="tile-battery-delta" data-source="battery7" data-field="delta_wake" data-row="0">—</b> vs the 7 days before. Typical daily low <b data-draw="tile-battery-low" data-source="battery7" data-field="avg_low" data-row="0">—</b>.</p>
+    </div>
+    <div class="hc-card" id="tile-work" data-embeddable>
+      <p class="hc-label">Workouts, last 7 days</p>
+      <div class="hc-big dash-skeleton" data-draw="tile-work-sessions" data-source="work7" data-field="sessions" data-row="0">—</div>
+      <p class="hc-sub"><b data-draw="tile-work-minutes" data-source="work7" data-field="minutes" data-row="0">—</b> minutes in total. <b data-draw="tile-work-delta" data-source="work7" data-field="delta_sessions" data-row="0">—</b> vs the 7 days before.</p>
+    </div>
+  </section>
+
+  <section id="good-bad">
+    <h2 class="hc-h2">The good and the bad</h2>
+    <p class="hc-cap">Simple rules run over everything on this page. Open Sources to see the exact rules.</p>
+    <div class="hc-two">
+      <div class="hc-card" id="card-good">
+        <p class="hc-label">Going well</p>
+        <ul class="hc-list hc-good" data-draw="flags-good" data-source="flags"></ul>
+      </div>
+      <div class="hc-card" id="card-bad">
+        <p class="hc-label">Worth watching</p>
+        <ul class="hc-list hc-bad" data-draw="flags-bad" data-source="flags"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="hc-card" id="sleep" data-embeddable>
+    <h2 class="hc-h2">Sleep, night by night</h2>
+    <p class="hc-cap">Bar height is hours asleep. The number above each bar is the sleep score. Highlighted bars are nights that scored under 60. Dates are the morning you woke up.</p>
+    <div class="hc-chart dash-skeleton" data-draw="sleep-chart" data-source="sleep"></div>
+  </section>
+
+  <section class="hc-card" id="battery" data-embeddable>
+    <h2 class="hc-h2">Body Battery, day by day</h2>
+    <p class="hc-cap">Each bar runs from the day's lowest level up to the level you woke at, marked with a dot. A tall bar means you used a lot of what you recharged. Highlighted dots are mornings that started under 50.</p>
+    <div class="hc-chart dash-skeleton" data-draw="battery-chart" data-source="days"></div>
+  </section>
+
+  <section class="hc-card" id="runs-rides" data-embeddable>
+    <h2 class="hc-h2">Runs and rides</h2>
+    <p class="hc-cap">Each run or ride is compared with your own average for that sport over the same window: pace or speed, distance and heart rate.</p>
+    <p class="hc-note hc-efforts-empty" hidden>No runs or rides recorded on your Garmin in this window. Log one as a run or a ride and it will show up here with what went well and what did not.</p>
+    <div class="hc-scroll hc-efforts-table" hidden>
+      <table class="hc-table" data-source="efforts" data-row-key="id">
+        <thead><tr>
+          <th data-field="date">Date</th>
+          <th data-field="sport">Sport</th>
+          <th class="hc-num" data-field="km">Km</th>
+          <th data-field="pace">Pace or speed</th>
+          <th class="hc-num" data-field="avg_hr">Avg HR</th>
+          <th data-field="good">The good</th>
+          <th data-field="bad">The bad</th>
+        </tr></thead>
+        <tbody data-draw="effort-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="hc-card" id="workouts" data-embeddable>
+    <h2 class="hc-h2">All workouts</h2>
+    <p class="hc-cap">Everything recorded on your Garmin, newest first. Calories are Garmin's estimate for the session.</p>
+    <div class="hc-scroll">
+      <table class="hc-table" data-source="workouts" data-row-key="id">
+        <thead><tr>
+          <th data-field="date">Date</th>
+          <th data-field="type">Type</th>
+          <th class="hc-num" data-field="minutes">Minutes</th>
+          <th class="hc-num" data-field="avg_hr">Avg HR</th>
+          <th class="hc-num" data-field="max_hr">Max HR</th>
+          <th class="hc-num" data-field="kcal">Calories</th>
+        </tr></thead>
+        <tbody data-draw="work-rows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script src="app.js"></script>

@@ -1,0 +1,1 @@
+{"title":"Sleep, last 30 nights","description":"Each night recorded by your Garmin: time asleep, sleep stages, bed and wake times and Garmin's sleep score.","source":{"kind":"call","connector":"athletedata","tool":"get_sleep","args":{"days":30}}}

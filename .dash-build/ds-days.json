@@ -1,0 +1,1 @@
+{"title":"Body Battery and daily totals","description":"Garmin's daily summaries for about the last 30 days: Body Battery, resting heart rate, steps and stress.","source":{"kind":"call","connector":"athletedata","tool":"garmin_get_daily_summaries","args":{"limit":10}}}

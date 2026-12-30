@@ -1,0 +1,1 @@
+{"title":"Workouts recorded on Garmin","description":"The most recent activities recorded on your Garmin, with duration, distance, heart rate and calories.","source":{"kind":"call","connector":"athletedata","tool":"garmin_get_activities","args":{"limit":30}}}
