@@ -2432,7 +2432,7 @@ function buildPlayer(color) {
 // a simple road-bike model; the road's gradient goes back to the trainer so hills feel like hills.
 const TR = {
   dev: null, hrDev: null, ctrl: null, ftms: false, power: 0, cad: 0, hr: 0, lastData: 0, lastHR: 0,
-  kg: store.get('rideKg', 75), diff: store.get('rideDiff', 50), simW: store.get('rideSimW', 180),
+  kg: store.get('rideKg', 75), routeId: store.get('rideRoute', 'loop'), diff: store.get('rideDiff', 50), simW: store.get('rideSimW', 180),
   pts: null, cum: null, el: null, len: 0, s: 0, v: 0, lap: 0, lapT: 0, t: 0, d: 0, climb: 0, eSum: 0, best: store.get('rideBestLap', 0),
   sentG: 99, sendT: 0, busy: false, pw: 0, crank: null, pacers: [], hudT: 0, profW: 0, rec: [], recT: 0, startTs: 0, lapTimes: [],
 };
@@ -2517,13 +2517,27 @@ async function sendGrade(g) { // FTMS Set Indoor Bike Simulation Parameters
   TR.busy = false;
 }
 // a loop of Westhill on real roads, through the bike stations in order round the town
+// rides to pick from: waypoints in riding order (x, z in metres), or null for the original loop through the bike stations
+const RIDE_ROUTES = [
+  { id: 'loop', n: 'Westhill loop', d: 'Round the whole town', way: null },
+  { id: 'centre', n: 'Town centre spin', d: 'Short, mostly flat, past the shops', way: [[528, -209], [644, -10], [807, -192], [781, -528], [619, -361], [335, -426], [360, -193]] },
+  { id: 'heights', n: 'Westhill Heights climb', d: 'Up to the top of town, then fly back down', way: [[-291, -219], [-285, -477], [-186, -809], [-270, -1014], [86, -1152], [571, -914], [584, -777], [781, -528], [807, -192], [528, -209]] },
+  { id: 'west', n: 'Westdyke and Broadstraik', d: 'The west side, rolling', way: [[-468, -228], [-545, 37], [-845, 108], [-944, 134], [-1341, -381], [-1205, -699], [-948, -621], [-792, -572], [-544, -506]] },
+  { id: 'big', n: 'Big countryside loop', d: 'Out east past Borrowstone and round the edges', way: [[528, -209], [1322, 188], [2393, -622], [584, -777], [86, -1152], [-514, -1008], [-1205, -699], [-1341, -381], [-845, 108], [-291, -219]] },
+];
+const ROUTE_CACHE = {};
+const routeOf = id => RIDE_ROUTES.find(r => r.id === id) || RIDE_ROUTES[0];
 function buildRideLoop() {
-  if (TR.pts) return true;
-  const st = bike.stations; if (st.length < 3) return false;
-  let cx = 0, cz = 0; for (const s of st) { cx += s.x; cz += s.z; } cx /= st.length; cz /= st.length;
-  const way = st.map(s => [s.x, s.z]).filter(([x, z]) => Math.hypot(x - cx, z - cz) > 250).sort((a, b) => Math.atan2(a[1] - cz, a[0] - cx) - Math.atan2(b[1] - cz, b[0] - cx));
+  const id = routeOf(TR.routeId).id; if (ROUTE_CACHE[id]) { Object.assign(TR, ROUTE_CACHE[id]); return true; }
+  const RT = routeOf(id); let way = RT.way;
+  if (!way) {
+    const st = bike.stations; if (st.length < 3) return false;
+    let cx = 0, cz = 0; for (const s of st) { cx += s.x; cz += s.z; } cx /= st.length; cz /= st.length;
+    way = st.map(s => [s.x, s.z]).filter(([x, z]) => Math.hypot(x - cx, z - cz) > 250).sort((a, b) => Math.atan2(a[1] - cz, a[0] - cx) - Math.atan2(b[1] - cz, b[0] - cx));
+  }
   const used = new Set(), out = []; TR.L = [];
-  const cost = (e, ei) => e.len * (e.cls === 'track' ? 12 : e.cls === 'service' ? 12 : e.cls === 'motorway' || e.cls === 'trunk' ? 2 : 1) * (used.has(ei) ? 4 : 1);
+  const trunkK = RT.way ? 8 : 2; // new routes keep off the A944 and the bypass
+  const cost = (e, ei) => e.len * (e.cls === 'track' ? 12 : e.cls === 'service' ? 12 : e.cls === 'motorway' || e.cls === 'trunk' ? trunkK : 1) * (used.has(ei) ? 4 : 1);
   for (let i = 0; i < way.length; i++) {
     const a = streetNode(...way[i]), b = streetNode(...way[(i + 1) % way.length]); if (a < 0 || b < 0 || a === b) continue;
     const r = routeEdges(a, n => n === b, cost, used); if (r) TR.L.push(...r);
@@ -2561,7 +2575,21 @@ function buildRideLoop() {
   for (let i = 0; i < n; i++) { let s = 0; for (let j = -4; j <= 4; j++) s += e0[(i + j + n) % n]; el[i] = s / 9; }
   TR.pts = P; TR.cum = cum; TR.el = el; TR.len = cum[n];
   let up = 0; for (let i = 0; i < n; i++) up += Math.max(0, el[(i + 1) % n] - el[i]); TR.loopClimb = up;
+  ROUTE_CACHE[id] = { pts: TR.pts, cum: TR.cum, el: TR.el, len: TR.len, loopClimb: TR.loopClimb, L: TR.L, Lat: TR.Lat, Lc: TR.Lc, Lraw: TR.Lraw };
   return true;
+}
+const bestKey = () => TR.routeId === 'loop' ? 'rideBestLap' : 'rideBestLap-' + TR.routeId;
+function pickRoute(id) {
+  if (id !== TR.routeId) TR.started = false; // a new route means a new ride
+  TR.routeId = routeOf(id).id; store.set('rideRoute', TR.routeId); TR.best = store.get(bestKey(), 0); routeUI();
+}
+function routeUI() {
+  const ready = nodes.length > 0;
+  $('rroutes').innerHTML = RIDE_ROUTES.map(r => { const c = ROUTE_CACHE[r.id]; return `<button class="q${r.id === TR.routeId ? ' on' : ''}" data-r="${r.id}"><b>${r.n}</b><span>${c ? `${(c.len / 1000).toFixed(1)} km · ${Math.round(c.loopClimb)} m up` : r.d}</span></button>`; }).join('');
+  if (ready && !routeUI.busy && RIDE_ROUTES.some(r => !ROUTE_CACHE[r.id])) { // work the routes out once the map is loaded, then show their stats
+    routeUI.busy = true; setTimeout(() => { const keep = TR.routeId, save = { pts: TR.pts, cum: TR.cum, el: TR.el, len: TR.len, loopClimb: TR.loopClimb, L: TR.L, Lat: TR.Lat, Lc: TR.Lc, Lraw: TR.Lraw };
+      if (!bike.built) buildBike(); for (const r of RIDE_ROUTES) if (!ROUTE_CACHE[r.id]) { TR.routeId = r.id; try { buildRideLoop(); } catch (e) {} }
+      TR.routeId = keep; Object.assign(TR, save); routeUI.busy = false; routeUI(); }, 30); }
 }
 function streetNode(x, z) { // nearest junction on a proper street (not a car park or track)
   let best = -1, bd = 1e9;
@@ -2702,7 +2730,7 @@ function updateJunction(dt) {
 }
 function lapDone() {
   TR.lap++; const lt = TR.lapT; TR.lapT = 0;
-  if (TR.lapOk) { TR.lapTimes.push(Math.round(lt)); const nb = !TR.best || lt < TR.best; if (nb) { TR.best = lt; store.set('rideBestLap', lt); } chime(); toast(`Lap ${TR.lap} done`, `${fmtT(lt)}${nb ? ' · best lap' : ''}`); }
+  if (TR.lapOk) { TR.lapTimes.push(Math.round(lt)); const nb = !TR.best || lt < TR.best; if (nb) { TR.best = lt; store.set(bestKey(), lt); } chime(); toast(`Lap ${TR.lap} done`, `${fmtT(lt)}${nb ? ' · best lap' : ''}`); }
   else { chime(); toast(`Lap ${TR.lap}`, 'You took a detour, so no lap time'); }
   TR.lapOk = true;
 }
@@ -2724,7 +2752,7 @@ function startRide(fresh) {
     resetTrack();
     const [x, z, , tx, tz] = trackPos(0); Object.assign(player, { x, z, h: Math.atan2(tx, tz), vx: 0, vz: 0, speed: 0 });
     bike.vf = 0; bike.steer = 0; bike.lean = 0;
-    toast('Westhill loop', `${(TR.len / 1000).toFixed(1)} km · ${Math.round(TR.loopClimb)} m of climbing · ${TR.dev ? 'start pedalling' : isTouch ? 'hold ▲ to pedal' : 'hold W to pedal'}`);
+    toast(routeOf(TR.routeId).n, `${(TR.len / 1000).toFixed(1)} km · ${Math.round(TR.loopClimb)} m of climbing · ${TR.dev ? 'start pedalling' : isTouch ? 'hold ▲ to pedal' : 'hold W to pedal'}`);
   }
   TR.pacers.forEach(p => { p.g.visible = true; p.tag.visible = true; });
   return true;
@@ -2821,7 +2849,7 @@ async function saveFile(name, data, txtName) { // -> message for the viewer
 function recSample(P, cad) {
   const hr = performance.now() - TR.lastHR < 5000 ? TR.hr : 0;
   TR.rec.push([Math.round(TR.t), Math.round(P), Math.round(cad), Math.round(hr), Math.round(TR.v * 10), Math.round(TR.d), Math.round(trackPos(TR.s)[2] * 10), Math.round(player.x), Math.round(player.z)]);
-  if (TR.rec.length % 30 === 0) store.set('rideCur', { id: TR.startTs, rec: TR.rec, laps: TR.lapTimes });
+  if (TR.rec.length % 30 === 0) store.set('rideCur', { id: TR.startTs, rec: TR.rec, laps: TR.lapTimes, route: TR.routeId });
 }
 function bestAvg(rec, w) { if (rec.length < w) return 0; let s = 0, b = 0; for (let i = 0; i < rec.length; i++) { s += rec[i][1]; if (i >= w) s -= rec[i - w][1]; if (i >= w - 1) b = Math.max(b, s / w); } return Math.round(b); }
 function rideStats(id, rec, laps) {
@@ -2830,10 +2858,10 @@ function rideStats(id, rec, laps) {
   for (let i = 0; i < n; i++) { const s = rec[i]; kj += s[1] / 1000; maxW = Math.max(maxW, s[1]); maxHR = Math.max(maxHR, s[3]); maxV = Math.max(maxV, s[4]); if (i && s[6] > rec[i - 1][6]) climb += (s[6] - rec[i - 1][6]) / 10; }
   return { id, dur: n ? rec[n - 1][0] : 0, dist: n ? rec[n - 1][5] : 0, avgW: n ? Math.round(rec.reduce((p, s) => p + s[1], 0) / n) : 0, maxW, avgHR: nz(3), maxHR, avgCad: nz(2), maxV: maxV / 10, climb: Math.round(climb), kcal: Math.round(kj / .24 / 4.184), laps: laps.length, bestLap: laps.length ? Math.min(...laps) : 0, best5: bestAvg(rec, 300), best20: bestAvg(rec, 1200), rec, lapTimes: laps };
 }
-function finishRide(id, rec, laps) { // file it in the history, keep full data for the latest 12
+function finishRide(id, rec, laps, routeId = TR.routeId) { // file it in the history, keep full data for the latest 12
   if (!rec || rec.length < 60) return null;
-  const r = rideStats(id, rec, laps || []), all = store.get('rides', []).filter(x => x.id !== id);
-  const pb = { best5: Math.max(0, ...all.map(x => x.best5 || 0)), best20: Math.max(0, ...all.map(x => x.best20 || 0)), dist: Math.max(0, ...all.map(x => x.dist || 0)), lap: Math.min(1e9, ...all.filter(x => x.bestLap).map(x => x.bestLap)) };
+  const r = rideStats(id, rec, laps || []), all = store.get('rides', []).filter(x => x.id !== id); r.route = routeOf(routeId).n;
+  const pb = { best5: Math.max(0, ...all.map(x => x.best5 || 0)), best20: Math.max(0, ...all.map(x => x.best20 || 0)), dist: Math.max(0, ...all.map(x => x.dist || 0)), lap: Math.min(1e9, ...all.filter(x => x.bestLap && (x.route || 'Westhill loop') === r.route).map(x => x.bestLap)) };
   r.pbs = [r.best5 > pb.best5 && r.best5 && 'Best 5 min power', r.best20 > pb.best20 && r.best20 && 'Best 20 min power', r.dist > pb.dist && all.length && 'Longest ride', r.bestLap && r.bestLap < pb.lap && 'Fastest lap'].filter(Boolean);
   all.unshift(r); all.forEach((x, i) => { if (i >= 12) delete x.rec; });
   for (let k = all.length; k > 0; k--) { try { localStorage.setItem('whd-rides', JSON.stringify(all.slice(0, k))); break; } catch { all.forEach((x, i) => { if (i >= k / 2) delete x.rec; }); } }
@@ -2847,7 +2875,7 @@ function endRide() {
 const fmtDate = id => new Date(id).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 function showSummary(r) {
   $('rhist').style.display = 'none'; $('rsum').style.display = 'flex'; $('rsmsg').textContent = '';
-  $('rsdate').textContent = fmtDate(r.id) + ' · Westhill loop';
+  $('rsdate').textContent = fmtDate(r.id) + ' · ' + (r.route || 'Westhill loop');
   const cells = [[(r.dist / 1000).toFixed(2), 'km'], [fmtT(r.dur), 'time'], [r.avgW, 'avg watts'], [r.maxW, 'max watts'], [r.best5 || '–', 'best 5 min W'], [r.best20 || '–', 'best 20 min W'], [r.avgHR || '–', 'avg bpm'], [r.avgCad || '–', 'avg rpm'], [r.climb, 'm climbed'], [r.kcal, 'kcal'], [r.dur ? (r.dist / r.dur * 3.6).toFixed(1) : 0, 'avg km/h'], [r.laps ? `${r.laps} · ${fmtT(r.bestLap)}` : '0', 'laps · best']];
   $('rsgrid').innerHTML = cells.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
   $('rspb').textContent = r.pbs && r.pbs.length ? 'New: ' + r.pbs.join(' · ') : '';
@@ -2875,15 +2903,15 @@ function makeTCX(r, gps) {
 <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
 <Activities><Activity Sport="Biking"><Id>${T(0)}</Id><Lap StartTime="${T(0)}"><TotalTimeSeconds>${r.dur}</TotalTimeSeconds><DistanceMeters>${r.dist}</DistanceMeters><MaximumSpeed>${r.maxV.toFixed(1)}</MaximumSpeed><Calories>${r.kcal}</Calories>${r.avgHR ? `<AverageHeartRateBpm><Value>${r.avgHR}</Value></AverageHeartRateBpm><MaximumHeartRateBpm><Value>${r.maxHR}</Value></MaximumHeartRateBpm>` : ''}<Intensity>Active</Intensity><Cadence>${r.avgCad}</Cadence><TriggerMethod>Manual</TriggerMethod><Track>
 ${pts}
-</Track><Extensions><ns3:LX><ns3:AvgWatts>${r.avgW}</ns3:AvgWatts><ns3:MaxWatts>${r.maxW}</ns3:MaxWatts></ns3:LX></Extensions></Lap><Notes>Westhill loop, indoor ride</Notes><Creator xsi:type="Device_t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Westhill Drive</Name></Creator></Activity></Activities>
+</Track><Extensions><ns3:LX><ns3:AvgWatts>${r.avgW}</ns3:AvgWatts><ns3:MaxWatts>${r.maxW}</ns3:MaxWatts></ns3:LX></Extensions></Lap><Notes>${r.route || 'Westhill loop'}, indoor ride</Notes><Creator xsi:type="Device_t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Westhill Drive</Name></Creator></Activity></Activities>
 </TrainingCenterDatabase>`;
 }
 function showHistory() {
   const all = store.get('rides', []); $('rsum').style.display = 'none'; $('rhist').style.display = 'flex';
   const mx = k => Math.max(0, ...all.map(x => x[k] || 0)), laps = all.filter(x => x.bestLap).map(x => x.bestLap);
   const tot = all.reduce((p, x) => p + x.dist, 0), tt = all.reduce((p, x) => p + x.dur, 0);
-  $('rhpb').innerHTML = [[mx('best5') || '–', 'best 5 min W'], [mx('best20') || '–', 'best 20 min W'], [laps.length ? fmtT(Math.min(...laps)) : '–', 'fastest lap'], [(mx('dist') / 1000).toFixed(1), 'longest km'], [(tot / 1000).toFixed(1), 'total km'], [fmtT(tt), 'total time']].map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
-  $('rhlist').innerHTML = all.length ? all.map((x, i) => `<button data-i="${i}"><span>${fmtDate(x.id)}</span><b>${(x.dist / 1000).toFixed(1)} km · ${fmtT(x.dur)} · ${x.avgW} W · ${x.climb} m</b></button>`).join('') : '<p>No rides yet. Rides over a minute appear here when you end them.</p>';
+  $('rhpb').innerHTML = [[mx('best5') || '–', 'best 5 min W'], [mx('best20') || '–', 'best 20 min W'], [laps.length ? fmtT(Math.min(...laps)) : '–', 'fastest lap (any route)'], [(mx('dist') / 1000).toFixed(1), 'longest km'], [(tot / 1000).toFixed(1), 'total km'], [fmtT(tt), 'total time']].map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
+  $('rhlist').innerHTML = all.length ? all.map((x, i) => `<button data-i="${i}"><span>${fmtDate(x.id)} · ${x.route || 'Westhill loop'}</span><b>${(x.dist / 1000).toFixed(1)} km · ${fmtT(x.dur)} · ${x.avgW} W · ${x.climb} m</b></button>`).join('') : '<p>No rides yet. Rides over a minute appear here when you end them.</p>';
 }
 function rideRecUI() {
   $('rend').addEventListener('click', endRide);
@@ -2892,13 +2920,15 @@ function rideRecUI() {
   $('rhlist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showSummary(store.get('rides', [])[+b.dataset.i]); });
   for (const id of ['rsclose', 'rhclose']) $(id).addEventListener('click', () => { $('rsum').style.display = $('rhist').style.display = 'none'; });
   $('rsagain').addEventListener('click', () => { $('rsum').style.display = 'none'; document.querySelector('[data-mode=ride]').click(); $('start').click(); });
-  const cur = store.get('rideCur', null); if (cur && cur.rec) finishRide(cur.id, cur.rec, cur.laps); // a ride left running last time
+  const cur = store.get('rideCur', null); if (cur && cur.rec) finishRide(cur.id, cur.rec, cur.laps, cur.route || 'loop'); // a ride left running last time
 }
 function rideSetupUI() {
   $('rkg').value = TR.kg; $('rdiff').value = TR.diff; $('rdiffv').textContent = TR.diff + '%';
   $('rkg').addEventListener('change', () => { TR.kg = clamp(+$('rkg').value || 75, 30, 160); $('rkg').value = TR.kg; store.set('rideKg', TR.kg); });
   $('rdiff').addEventListener('input', () => { TR.diff = +$('rdiff').value; $('rdiffv').textContent = TR.diff + '%'; store.set('rideDiff', TR.diff); TR.sentG = 99; });
   $('rconn').addEventListener('click', connectTrainer); $('rhrb').addEventListener('click', connectHR);
+  $('rroutes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pickRoute(b.dataset.r); });
+  pickRoute(TR.routeId);
   rideConnUI(); const why = btProblem(); rideStatus(why || 'Pedal so your Wattbike wakes up, then connect. No trainer? Hold W to ride with keyboard power.');
 }
 
@@ -4203,8 +4233,8 @@ $('colours').innerHTML = COLOURS.map(([c, n]) => `<button class="swatch" style="
 $('colours').addEventListener('click', e => { const b = e.target.closest('.swatch'); if (!b) return; state.color = b.dataset.c; store.set('color', state.color); for (const s of $('colours').children) s.setAttribute('aria-pressed', s === b); if (player.group.parent) buildPlayer(state.color); });
 document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => { state.mode = b.dataset.mode; document.querySelectorAll('.mode').forEach(x => x.setAttribute('aria-pressed', x === b)); startLabel(); }));
 function startLabel() {
-  $('ridecfg').style.display = state.mode === 'ride' ? 'block' : 'none';
-  const resumable = running && state.mode === state.runMode && (state.runMode === 'free' || state.runMode === 'bike' || state.runMode === 'ride' || state.runMode === 'deliver' && state.time > 0 || state.runMode === 'gull' && gull.hunger > 0);
+  $('ridecfg').style.display = state.mode === 'ride' ? 'block' : 'none'; if (state.mode === 'ride') routeUI();
+  const resumable = running && state.mode === state.runMode && (state.runMode === 'free' || state.runMode === 'bike' || state.runMode === 'ride' && TR.started || state.runMode === 'deliver' && state.time > 0 || state.runMode === 'gull' && gull.hunger > 0);
   $('start').textContent = resumable ? 'Resume' : state.mode === 'gull' ? 'Start flying' : state.mode === 'bike' ? 'Start riding' : state.mode === 'ride' ? 'Start ride' : 'Start driving';
 }
 function applyQuality() {
@@ -4224,7 +4254,7 @@ $('start').addEventListener('click', () => {
   state.runMode = state.mode; running = true;
   if (rail.riding && state.mode !== 'free') { rail.riding = false; rail.getOff = false; player.group.visible = true; placeOnRoad(player.x, player.z, player.h); }
   if (state.mode === 'gull') { if (!gullOn || fresh) startGull(fresh); } else if (gullOn) stopGull();
-  if (state.mode === 'ride') { if (bike.on && !bike.trainer) stopBike(); if (!bike.on || fresh) startRide(fresh); }
+  if (state.mode === 'ride') { if (bike.on && !bike.trainer) stopBike(); if (!bike.on || fresh || !TR.started) startRide(fresh); }
   else if (state.mode === 'bike') { if (bike.on && bike.trainer) stopBike(); if (!bike.on || fresh) startBike(fresh); } else if (bike.on) stopBike();
   if (fresh) {
     if (state.mode === 'deliver') { state.score = 0; state.drops = 0; state.time = 25; newDelivery(); }
@@ -4365,7 +4395,7 @@ async function boot() {
     if (spawn) placeOnRoad(spawn.x1, spawn.z1); else placeOnRoad(sc.x, sc.z);
     buildAI(isTouch ? 24 : 40);
     buildPeople(isTouch ? 36 : 70); buildGull(); buildClouds(); buildNight(); initPost(); buildSun(); applyEnv();
-    if (/debug/.test(location.search)) window.__whd = { TR, ridePhysics, bikeSpeed, makeTCX, store, junctionOpts, edges, nodes, eEnd, eStart, tp: (x, z, h) => { Object.assign(player, { x, z, h, vx: 0, vz: 0 }); updateCamera(.016, true); }, respawn: () => { pedFirst = true; for (const p of peds) p.run = null; }, ai, peds, walkRuns, ENV, applyEnv, player, state, binfo, W, camera, scene, renderer, setCam: m => { camMode = m; }, gull, food, fam, rail, XM, setXmas, H, bike, bikePhysics, bikeCamera, railStep: (n, dt = .05) => { for (let i = 0; i < n; i++) updateRail(dt); return [rail.mode, rail.s.toFixed(0), rail.v.toFixed(1), rail.next, rail.wait, rail.riding].join(' '); }, railCamera, clock, updateTown: f => updateTown(f), parkSlots, lm: () => window.__lm, gstep: (n, dt = .05) => { for (let i = 0; i < n; i++) gullStep(dt); gullCamera(.016, true); return [gull.x, gull.y, gull.z, gull.sp, gull.ground, gull.score, gull.hunger].map(v => typeof v === 'number' ? +v.toFixed(1) : v).join(' '); }, keys, place: (x, z) => { placeOnRoad(x, z); updateCamera(.016, true); } };
+    if (/debug/.test(location.search)) window.__whd = { TR, ridePhysics, pickRoute, RIDE_ROUTES, bikeSpeed, makeTCX, store, junctionOpts, edges, nodes, eEnd, eStart, tp: (x, z, h) => { Object.assign(player, { x, z, h, vx: 0, vz: 0 }); updateCamera(.016, true); }, respawn: () => { pedFirst = true; for (const p of peds) p.run = null; }, ai, peds, walkRuns, ENV, applyEnv, player, state, binfo, W, camera, scene, renderer, setCam: m => { camMode = m; }, gull, food, fam, rail, XM, setXmas, H, bike, bikePhysics, bikeCamera, railStep: (n, dt = .05) => { for (let i = 0; i < n; i++) updateRail(dt); return [rail.mode, rail.s.toFixed(0), rail.v.toFixed(1), rail.next, rail.wait, rail.riding].join(' '); }, railCamera, clock, updateTown: f => updateTown(f), parkSlots, lm: () => window.__lm, gstep: (n, dt = .05) => { for (let i = 0; i < n; i++) gullStep(dt); gullCamera(.016, true); return [gull.x, gull.y, gull.z, gull.sp, gull.ground, gull.score, gull.hunger].map(v => typeof v === 'number' ? +v.toFixed(1) : v).join(' '); }, keys, place: (x, z) => { placeOnRoad(x, z); updateCamera(.016, true); } };
     const hot = window.claude?.hot;
     const restore = d => { if (d && d.x != null) { Object.assign(player, { x: d.x, z: d.z, h: d.h }); } };
     hot?.snapshot?.(() => ({ x: player.x, z: player.z, h: player.h }));

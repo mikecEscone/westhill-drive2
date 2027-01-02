@@ -81,6 +81,11 @@ button.go{background:var(--sign);color:#14181c}button.go:hover{background:#ffe07
 @media (max-width:760px){#ridehud{top:calc(max(14px,env(safe-area-inset-top)) + 140px);padding:3px 8px 4px;max-width:calc(100vw - 16px)}#ridehud .rbar{gap:7px}#ridehud .rbar div{min-width:0}#ridehud .rbar b{font-size:17px}#ridehud .rbar div:first-child b{font-size:20px}#ridehud .rsub{font-size:10px;max-width:90vw}#rend{min-height:28px;padding:0 8px;font-size:12px}#rprof{width:calc(100vw - 28px);height:36px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 84px)}#rturn{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 126px);gap:6px}#rturn button{padding:3px 8px;min-height:46px}#rturn button b{font-size:15px}#rturn button span{font-size:10px;max-width:96px}}
 #ridecfg{display:none;background:#1c2a35;border-radius:14px;padding:12px;margin:-6px 0 16px}
 #ridecfg .row2 button.on{background:#17a398;color:#fff}
+#rroutes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+#rroutes button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:8px 12px;min-height:56px;height:auto}
+#rroutes button b{font:700 17px/1.15 "Barlow Condensed"}#rroutes button span{font:500 13px/1.25 Barlow;color:var(--dim)}
+#rroutes button.on{background:#17a398;color:#fff}#rroutes button.on span{color:#eafffb}
+@media (max-width:420px){#rroutes{grid-template-columns:1fr}}
 #rstat{margin:8px 0 10px;font-size:14px;color:var(--dim)}
 .rset{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px;font:500 15px Barlow}
 .rset input[type=number]{width:90px;font:600 16px Barlow;background:#253542;color:var(--ink);border:0;border-radius:8px;padding:8px 10px;min-height:40px}
@@ -201,6 +206,8 @@ button.go{background:var(--sign);color:#14181c}button.go:hover{background:#ffe07
       <button class="mode ridemode" data-mode="ride" aria-pressed="false"><b>Indoor ride</b><span>Hook up your Wattbike or smart trainer and ride a loop of Westhill. Real hills, real watts, and the family to chase.</span></button>
     </div>
     <div id="ridecfg">
+      <div class="label">Route</div>
+      <div id="rroutes"></div>
       <div class="row2"><button id="rconn" class="q">Connect trainer</button><button id="rhrb" class="q">Connect heart rate</button><button id="rhistb" class="q">Ride history</button></div>
       <p id="rstat" role="status"></p>
       <div class="rset"><label for="rkg">Your weight (kg)</label><input id="rkg" type="number" inputmode="numeric" min="30" max="160" step="1"></div>

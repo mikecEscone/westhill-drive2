@@ -1,6 +1,6 @@
 // Westhill Drive offline cache: serve from cache straight away, refresh it in the background,
 // so the game opens with no signal and picks up new versions on the next launch.
-const CACHE = 'westhill-v1';
+const CACHE = 'westhill-v2';
 const CORE = ['./', './index.html', './game.js', './world.json', './outer.jpg', './manifest.webmanifest', './icon-192.png',
   'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting())); });
