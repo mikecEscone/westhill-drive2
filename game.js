@@ -199,6 +199,11 @@ function prepBuildings() {
         const j = (i + 1) % n, ex = p[j * 2] - p[i * 2], ez = p[j * 2 + 1] - p[i * 2 + 1], L = Math.hypot(ex, ez); if (L < 10) continue;
         const sc = (-ez * dx + ex * dz) / (L * Math.hypot(dx, dz)) * Math.min(L, 60); if (sc > bs) { bs = sc; face = i; } } }
     }
+    // skip a building drawn over a proper road (map mistakes that leave a house in the middle of the carriageway)
+    if (!shop && m2 < 900 && (() => { for (const sg of roadGrid.near(cx, cz, 1)) { if (!DRIVE.has(sg.cls) || sg.cls === 'service' || sg.cls === 'track') continue;
+      const n = Math.max(2, Math.ceil(Math.hypot(sg.x2 - sg.x1, sg.z2 - sg.z1) / 2)); for (let k = 0; k <= n; k++) { const qx = sg.x1 + (sg.x2 - sg.x1) * k / n, qz = sg.z1 + (sg.z2 - sg.z1) * k / n; if (qx < x0 - 8 || qx > x1 + 8 || qz < z0 - 8 || qz > z1 + 8) continue;
+        if (inPoly(qx, qz, p)) return true;
+        for (let i = 0, m = p.length / 2; i < m; i++) { const j = (i + 1) % m; if (segDist(qx, qz, { x1: p[i * 2], z1: p[i * 2 + 1], x2: p[j * 2], z2: p[j * 2 + 1] })[0] < sg.hw - .8) return true; } } } return false; })()) { prepBuildings.skipped = (prepBuildings.skipped || 0) + 1; continue; }
     const info = { h, kind: shop ? BK.RETAIL : kind, si, roof, p, n, m2, rect: rectish, ymin, ymax, cx, cz, x0, x1, z0, z1, face, fq, r: rnd(), shop, name,
       street: road ? streetKey(road.s) : 'none' };
     // driveway from the front of homes and garages to the street
@@ -608,7 +613,7 @@ function buildRoads() {
   const lm2 = new THREE.Mesh(lines.build(), new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }));
   lm2.receiveShadow = true; scene.add(lm2);
   // street lamps (drop any that landed on another road, e.g. at a junction mouth)
-  lamps.splice(0, lamps.length, ...lamps.filter(([x, z]) => { const r = nearestRoad(x, z, true); return !r || r.edge > .25; }));
+  lamps.splice(0, lamps.length, ...lamps.filter(([x, z]) => { const r = nearestRoad(x, z, true); return !r || r.edge > .6; }));
   const gb = new GB(), grey = new THREE.Color('#6d7378'), head = new THREE.Color('#d9d6c8');
   gb.geo(new THREE.CylinderGeometry(.07, .1, 6.2, 6), mat4(0, 3.1, 0), grey);
   gb.geo(new THREE.BoxGeometry(.08, .08, 1.3), mat4(0, 6.1, .6), grey);
@@ -1213,6 +1218,8 @@ function buildProps() {
     if (lm < 3.5 || lm > 8) continue;
     parked.push([x, z, Math.atan2(lx, lz) + (rnd() < .5 ? Math.PI : 0)]);
   }
+  // keep parked cars clear of the carriageway (a car on a short drive by a junction could poke into the road)
+  parked.splice(0, parked.length, ...parked.filter(([x, z, , cat]) => { const r = nearestRoad(x, z, true); return !r || r.s.cls === 'service' || r.edge > (cat === 'home' ? 2.3 : 1.2); }));
   if (parked.length) {
     const byType = {}; for (const pc of parked) { const t = TYPELIST[(rnd() * TYPELIST.length) | 0]; (byType[t] = byType[t] || []).push(pc); }
     const bodyMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', metalness: .45, roughness: .32, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: 1.25 });
@@ -2048,8 +2055,16 @@ function buildLandmarks() {
   const near = (x, z, re, r) => W.places.some(p => re.test(p.n) && Math.hypot(p.x - x, p.z - z) < r);
   // ---- football pitches: lines, goals with nets, and a fence round the school ones
   let pitches = 0;
+  const pitchFrames = [];
   for (const a of W.areas) if (a[0] === 'pitch') {
-    const f = polyFrame(a, 1); if (f.L < 24 || f.W < 14 || f.L > 140 || f.area / (f.L * f.W) < .7) continue;
+    const f0 = polyFrame(a, 1); if (f0.area / (f0.L * f0.W) < .7) continue;
+    if (f0.L > 140 && f0.L < 300 && f0.W > 50) { // two pitches drawn as one area: split it across its length
+      for (const sg of [-1, 1]) { const [x, z] = fP(f0, sg * f0.L / 4, 0), L = f0.L / 2 - 4; pitchFrames.push(L >= f0.W ? { ...f0, x, z, L } : { ...f0, x, z, L: f0.W, W: L, ux: f0.vx, uz: f0.vz, vx: -f0.ux, vz: -f0.uz }); }
+    } else pitchFrames.push(f0);
+  }
+  const CP = W.places.find(p => /Cormack/.test(p.n));
+  for (const f of pitchFrames) {
+    if (f.L < 24 || f.W < 14 || f.L > 140) continue;
     pitches++;
     const hl = f.L / 2 - 1.2, hw = f.W / 2 - 1.2, big = f.L > 70, seg = (u1, v1, u2, v2) => stripe(...fP(f, u1, v1), ...fP(f, u2, v2));
     seg(-hl, -hw, hl, -hw); seg(hl, -hw, hl, hw); seg(hl, hw, -hl, hw); seg(-hl, hw, -hl, -hw); seg(0, -hw, 0, hw);
@@ -2070,7 +2085,18 @@ function buildLandmarks() {
       for (const v of [-gW, gW]) quad(net, p3(sg * hl, v, 0), p3(bu, v, 0), p3(bu, v, gH * .55), p3(sg * hl, v, gH));
     }
     // weld-mesh fence round school and club pitches, with a gate gap on one side
-    if (near(f.x, f.z, /School|Academy|FC|Sports/, 420)) {
+    if (CP && Math.hypot(f.x - CP.x, f.z - CP.z) < 320) { // floodlights round the training pitches
+      for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1]]) {
+        if (su === 0 && f.L < 90) continue;
+        const [x, z] = fP(f, su * (hl + 5), sv * (hw + 5)); if (bldAt(x, z) || nearestRoad(x, z, true, 1)?.edge < 1) continue;
+        const y = H(x, z), ht = 16, face = Math.atan2(f.x - x, f.z - z);
+        st.add(new THREE.CylinderGeometry(.14, .26, ht, 8), M(x, y + ht / 2, z), C('#9aa3a8'));
+        st.add(new THREE.BoxGeometry(2.4, 1.1, .35), M(x + Math.sin(face) * .35, y + ht + .2, z + Math.cos(face) * .35, face, 1, 1, 1, -.35), C('#2e3338'));
+        st.add(new THREE.BoxGeometry(2.2, .9, .06), M(x + Math.sin(face) * .56, y + ht + .16, z + Math.cos(face) * .56, face, 1, 1, 1, -.35), C('#fffbe6'));
+        addWallSeg(x, z, x, z, .3);
+      }
+    }
+    if (near(f.x, f.z, /School|Academy|FC|Sports|Cormack/, 420)) {
       const eu = f.L / 2 + 3.5, ev = f.W / 2 + 3.5, corners = [[-eu, -ev], [eu, -ev], [eu, ev], [-eu, ev]];
       for (let k = 0; k < 4; k++) {
         const [u1, v1] = corners[k], [u2, v2] = corners[(k + 1) % 4], [x1, z1] = fP(f, u1, v1), [x2, z2] = fP(f, u2, v2), L = Math.hypot(x2 - x1, z2 - z1), n = Math.ceil(L / 2.5);
@@ -2198,16 +2224,17 @@ function buildLandmarks() {
   let signs = 0;
   for (const p of W.places) {
     let style = null;
-    if (/School|Academy/.test(p.n)) style = [LANDCOL.navy, '#ffffff', '#f2c230', 'Aberdeenshire Council', 0];
+    if (/Cormack/.test(p.n)) style = ['#c8102e', '#ffffff', '#ffffff', 'Aberdeen FC training ground', 4];
+    else if (/School|Academy/.test(p.n)) style = [LANDCOL.navy, '#ffffff', '#f2c230', 'Aberdeenshire Council', 0];
     else if (/Golf/.test(p.n)) style = [LANDCOL.green, '#f2e6c4', '#c9a227', 'Visitors welcome', 3];
     else if (/Business Park|Industrial Estate/.test(p.n)) style = [LANDCOL.slate, '#ffffff', '#7fc3ff', 'Westhill', 1];
     else if (/Leisure|Sports|Swimming|Community Centre|Library|Milne Hall|Playing Fields|FC/.test(p.n)) style = [LANDCOL.navy, '#ffffff', '#7fc3ff', 'Aberdeenshire', -1];
     if (!style) continue;
     const spot = roadside(p.x, p.z, 3); if (!spot) continue;
     const [x, z, ry, nx, nz] = spot, uv = letter([p.n, style[3]], style[0], style[1], style[2]); if (!uv) continue;
-    const park = /Business Park|Industrial/.test(p.n);
-    board(x, z, ry, park ? 3.6 : 2.6, park ? 1.5 : 1.25, park ? .9 : 1.1, uv, style[0], !park); signs++;
-    if (style[4] >= 0) { const lx = Math.cos(ry), lz = -Math.sin(ry); for (let k = 0; k < (park ? 3 : 1); k++) { const px = x + lx * (2.6 + k * 1.6) + nx * 1.5, pz = z + lz * (2.6 + k * 1.6) + nz * 1.5; if (free(px, pz)) pole(px, pz, park ? 1 + ((k + 1) % 7) : style[4]); } }
+    const park = /Business Park|Industrial/.test(p.n), cp = /Cormack/.test(p.n);
+    board(x, z, ry, park || cp ? 3.6 : 2.6, park || cp ? 1.5 : 1.25, park ? .9 : 1.1, uv, style[0], !park); signs++;
+    if (style[4] >= 0) { const lx = Math.cos(ry), lz = -Math.sin(ry); for (let k = 0; k < (park || cp ? 3 : 1); k++) { const px = x + lx * (2.6 + k * 1.6) + nx * 1.5, pz = z + lz * (2.6 + k * 1.6) + nz * 1.5; if (free(px, pz)) pole(px, pz, park ? 1 + ((k + 1) % 7) : style[4]); } }
   }
   const seen = new Set();
   for (const b of binfo) {
@@ -2436,7 +2463,7 @@ const TR = {
   pts: null, cum: null, el: null, len: 0, s: 0, v: 0, lap: 0, lapT: 0, t: 0, d: 0, climb: 0, eSum: 0, best: store.get('rideBestLap', 0),
   sentG: 99, sendT: 0, busy: false, pw: 0, crank: null, pacers: [], hudT: 0, profW: 0, rec: [], recT: 0, startTs: 0, lapTimes: [],
 };
-const BT = { FTMS: 0x1826, BIKE: 0x2ad2, CTRL: 0x2ad9, CPS: 0x1818, CPM: 0x2a63, HRS: 0x180d, HRM: 0x2a37 };
+const BT = { FTMS: 0x1826, BIKE: 0x2ad2, CTRL: 0x2ad9, CPS: 0x1818, CPM: 0x2a63, CSC: 0x1816, CSM: 0x2a5b, HRS: 0x180d, HRM: 0x2a37 };
 function btProblem() {
   if (!navigator.bluetooth) return /iPhone|iPad|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document
     ? 'Safari on iPhone and iPad has no Bluetooth for web pages. Try the free Bluefy browser, or Chrome on Android, Windows or Mac.'
@@ -2455,7 +2482,7 @@ async function connectTrainer() {
   const why = btProblem(); if (why) { rideStatus(why); return; }
   try {
     rideStatus('Choose your Wattbike in the list…');
-    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [BT.FTMS] }, { services: [BT.CPS] }, { namePrefix: 'Wattbike' }], optionalServices: [BT.FTMS, BT.CPS, BT.HRS] });
+    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [BT.FTMS] }, { services: [BT.CPS] }, { namePrefix: 'Wattbike' }], optionalServices: [BT.FTMS, BT.CPS, BT.CSC, BT.HRS] });
     rideStatus('Connecting…');
     const gatt = await dev.gatt.connect();
     dev.addEventListener('gattserverdisconnected', () => { TR.dev = null; TR.ctrl = null; TR.power = 0; TR.cad = 0; rideConnUI(); rideStatus('Trainer disconnected'); if (bike.trainer) toast('Trainer disconnected', 'Back to keyboard power'); });
@@ -2472,6 +2499,10 @@ async function connectTrainer() {
       const cs = await gatt.getPrimaryService(BT.CPS), m = await cs.getCharacteristic(BT.CPM);
       m.addEventListener('characteristicvaluechanged', e => parsePower(e.target.value)); await m.startNotifications(); ok = true;
     }
+    if (TR.ftms) { // some trainers leave cadence out of the FTMS data and send it on the power or cadence service instead
+      try { const cs = await gatt.getPrimaryService(BT.CPS), m = await cs.getCharacteristic(BT.CPM); m.addEventListener('characteristicvaluechanged', e => parsePower(e.target.value, true)); await m.startNotifications(); } catch (e) { }
+    }
+    try { const ss = await gatt.getPrimaryService(BT.CSC), m = await ss.getCharacteristic(BT.CSM); m.addEventListener('characteristicvaluechanged', e => parseCSC(e.target.value)); await m.startNotifications(); } catch (e) { }
     try { const hs = await gatt.getPrimaryService(BT.HRS), h = await hs.getCharacteristic(BT.HRM); h.addEventListener('characteristicvaluechanged', e => parseHR(e.target.value)); await h.startNotifications(); } catch (e) { }
     TR.dev = dev; rideConnUI();
     rideStatus(TR.ctrl ? 'Connected. Hills will change the resistance.' : 'Connected. Power and cadence only (this trainer won\'t take hill changes).');
@@ -2492,22 +2523,27 @@ async function connectHR() {
 function parseBikeData(v) { // FTMS Indoor Bike Data
   const f = v.getUint16(0, true); let o = 2;
   if (!(f & 1)) o += 2; if (f & 2) o += 2;
-  if (f & 4) { TR.cad = v.getUint16(o, true) / 2; o += 2; } if (f & 8) o += 2;
+  if (f & 4) { const c = v.getUint16(o, true) / 2; if (c > 0 || !TR.cadAlt) { TR.cad = c; TR.cadFtms = true; } o += 2; } if (f & 8) o += 2;
   if (f & 16) o += 3; if (f & 32) o += 2;
   if (f & 64) { TR.power = Math.max(0, v.getInt16(o, true)); o += 2; } if (f & 128) o += 2;
   if (f & 256) o += 5;
   if (f & 512) { const h = v.getUint8(o); if (h) { TR.hr = h; TR.lastHR = performance.now(); } o += 1; }
   TR.lastData = performance.now();
 }
-function parsePower(v) { // Cycling Power Measurement
-  const f = v.getUint16(0, true); TR.power = Math.max(0, v.getInt16(2, true)); let o = 4;
+function crankCad(revs, t) { // cadence from cumulative crank revolutions and the last crank event time (1/1024 s)
+  const p = TR.crank, now = performance.now();
+  if (p) { const dr = (revs - p.r + 65536) % 65536, dt = ((t - p.t + 65536) % 65536) / 1024; if (dr > 0 && dr < 10 && dt > 0) { TR.cad = dr / dt * 60; TR.cadAlt = true; } else if (now - p.at > 2500) TR.cad = 0; }
+  if (!p || revs !== p.r) TR.crank = { r: revs, t, at: now };
+}
+function parsePower(v, cadOnly) { // Cycling Power Measurement
+  const f = v.getUint16(0, true); if (!cadOnly) TR.power = Math.max(0, v.getInt16(2, true)); let o = 4;
   if (f & 1) o += 1; if (f & 4) o += 2; if (f & 16) o += 6;
-  if (f & 32) {
-    const revs = v.getUint16(o, true), t = v.getUint16(o + 2, true), p = TR.crank;
-    if (p) { const dr = (revs - p.r + 65536) % 65536, dt = ((t - p.t + 65536) % 65536) / 1024; if (dt > 0 && dr < 10) TR.cad = dr / dt * 60; else if (performance.now() - p.at > 2500) TR.cad = 0; }
-    if (!p || revs !== p.r) TR.crank = { r: revs, t, at: performance.now() };
-  }
-  TR.lastData = performance.now();
+  if (f & 32) crankCad(v.getUint16(o, true), v.getUint16(o + 2, true));
+  if (!cadOnly) TR.lastData = performance.now();
+}
+function parseCSC(v) { // Cycling Speed and Cadence
+  const f = v.getUint8(0); let o = 1; if (f & 1) o += 6;
+  if (f & 2) crankCad(v.getUint16(o, true), v.getUint16(o + 2, true));
 }
 function parseHR(v) { const f = v.getUint8(0); TR.hr = f & 1 ? v.getUint16(1, true) : v.getUint8(1); TR.lastHR = performance.now(); }
 async function sendGrade(g) { // FTMS Set Indoor Bike Simulation Parameters
@@ -2667,6 +2703,17 @@ function appendEdge(ei, fwd, k) {
     carry = (carry + L) % 2; lx = x; lz = z;
   }
   TR.recs.push({ ei, fwd, k, t0, t1: T.c[T.c.length - 1] });
+  clearRideLine(t0);
+}
+function clearRideLine(t0) { // move parked cars that sit where the ride line cuts a corner or clips a drive
+  const T = TR.trk; let i0 = T.c.length - 1; while (i0 > 0 && T.c[i0 - 1] >= t0 - 8) i0--;
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = i0; i < T.x.length; i++) { x0 = Math.min(x0, T.x[i]); x1 = Math.max(x1, T.x[i]); z0 = Math.min(z0, T.z[i]); z1 = Math.max(z1, T.z[i]); }
+  let hit = false;
+  for (const sl of parkSlots) {
+    if (sl.ride || sl.x < x0 - 4 || sl.x > x1 + 4 || sl.z < z0 - 4 || sl.z > z1 + 4) continue;
+    for (let i = i0; i < T.x.length; i++) if (Math.abs(T.x[i] - sl.x) < 3.4 && Math.abs(T.z[i] - sl.z) < 3.4 && Math.hypot(T.x[i] - sl.x, T.z[i] - sl.z) < 3.4) { sl.ride = true; hit = true; break; }
+  }
+  if (hit) updateTown(true);
 }
 function trackPos(s) { // -> [x, z, elev, tx, tz]
   const T = TR.trk, n = T.c.length; s = clamp(s, 0, T.c[n - 1]);
@@ -2758,6 +2805,7 @@ function startRide(fresh) {
   return true;
 }
 function stopRide() {
+  if (parkSlots.some(s => s.ride)) { for (const s of parkSlots) s.ride = false; updateTown(true); }
   bike.trainer = false; TR.pacers.forEach(p => { p.g.visible = false; p.tag.visible = false; });
   if (TR.ctrl) sendGrade(0);
 }
@@ -3932,7 +3980,7 @@ function updateTown(force) {
   if (!parkSlots.length && !peds.length) return;
   const lv = townLevels(clock.t, clock.day); town.lv = lv;
   for (const s of parkSlots) {
-    const on = s.r < (lv[s.cat] ?? .55);
+    const on = !s.ride && s.r < (lv[s.cat] ?? .55);
     if (on === s.on && !force) continue;
     s.on = on; for (const t of s.circ) t.off = !on; parkLOD.t = 0;
   }
@@ -4377,6 +4425,8 @@ requestAnimationFrame(frame);
 async function boot() {
   try {
     W = await loadWorld();
+    // Aberdeen FC's training ground: the map has its pitches but no name
+    if (!W.places.some(p => /Cormack/.test(p.n))) W.places.push({ n: 'Cormack Park', x: 1800, z: 330 });
     const h = W.hm; HX0 = h.x0; HZ0 = h.z0; HS = h.step; HNX = h.nx; HNZ = h.nz;
     TX0 = HX0; TZ0 = HZ0; TX1 = HX0 + HS * (HNX - 1); TZ1 = HZ0 + HS * (HNZ - 1);
     const bin = atob(h.data), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
@@ -4395,7 +4445,7 @@ async function boot() {
     if (spawn) placeOnRoad(spawn.x1, spawn.z1); else placeOnRoad(sc.x, sc.z);
     buildAI(isTouch ? 24 : 40);
     buildPeople(isTouch ? 36 : 70); buildGull(); buildClouds(); buildNight(); initPost(); buildSun(); applyEnv();
-    if (/debug/.test(location.search)) window.__whd = { TR, ridePhysics, pickRoute, RIDE_ROUTES, bikeSpeed, makeTCX, store, junctionOpts, edges, nodes, eEnd, eStart, tp: (x, z, h) => { Object.assign(player, { x, z, h, vx: 0, vz: 0 }); updateCamera(.016, true); }, respawn: () => { pedFirst = true; for (const p of peds) p.run = null; }, ai, peds, walkRuns, ENV, applyEnv, player, state, binfo, W, camera, scene, renderer, setCam: m => { camMode = m; }, gull, food, fam, rail, XM, setXmas, H, bike, bikePhysics, bikeCamera, railStep: (n, dt = .05) => { for (let i = 0; i < n; i++) updateRail(dt); return [rail.mode, rail.s.toFixed(0), rail.v.toFixed(1), rail.next, rail.wait, rail.riding].join(' '); }, railCamera, clock, updateTown: f => updateTown(f), parkSlots, lm: () => window.__lm, gstep: (n, dt = .05) => { for (let i = 0; i < n; i++) gullStep(dt); gullCamera(.016, true); return [gull.x, gull.y, gull.z, gull.sp, gull.ground, gull.score, gull.hunger].map(v => typeof v === 'number' ? +v.toFixed(1) : v).join(' '); }, keys, place: (x, z) => { placeOnRoad(x, z); updateCamera(.016, true); } };
+    if (/debug/.test(location.search)) window.__sk = prepBuildings.skipped; window.__whd = { TR, ridePhysics, pickRoute, RIDE_ROUTES, bldGrid, inPoly, parked, player, treeGrid, nearestRoad, bikeSpeed, makeTCX, store, junctionOpts, edges, nodes, eEnd, eStart, tp: (x, z, h) => { Object.assign(player, { x, z, h, vx: 0, vz: 0 }); updateCamera(.016, true); }, respawn: () => { pedFirst = true; for (const p of peds) p.run = null; }, ai, peds, walkRuns, ENV, applyEnv, player, state, binfo, W, camera, scene, renderer, setCam: m => { camMode = m; }, gull, food, fam, rail, XM, setXmas, H, bike, bikePhysics, bikeCamera, railStep: (n, dt = .05) => { for (let i = 0; i < n; i++) updateRail(dt); return [rail.mode, rail.s.toFixed(0), rail.v.toFixed(1), rail.next, rail.wait, rail.riding].join(' '); }, railCamera, clock, updateTown: f => updateTown(f), parkSlots, lm: () => window.__lm, gstep: (n, dt = .05) => { for (let i = 0; i < n; i++) gullStep(dt); gullCamera(.016, true); return [gull.x, gull.y, gull.z, gull.sp, gull.ground, gull.score, gull.hunger].map(v => typeof v === 'number' ? +v.toFixed(1) : v).join(' '); }, keys, place: (x, z) => { placeOnRoad(x, z); updateCamera(.016, true); } };
     const hot = window.claude?.hot;
     const restore = d => { if (d && d.x != null) { Object.assign(player, { x: d.x, z: d.z, h: d.h }); } };
     hot?.snapshot?.(() => ({ x: player.x, z: player.z, h: player.h }));
